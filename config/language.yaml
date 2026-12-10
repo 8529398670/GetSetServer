@@ -911,6 +911,8 @@ instances:
   restore_button: "Bring back"
   legacy_heading: "Links from before instances"
   legacy_text: "Login links, API keys and browsers from before instances still work, in the instance they were moved into. Turn them off once nobody uses them."
+  legacy_used: "{count} of them used in the last 30 days."
+  legacy_used_none: "None of them used in the last 30 days."
   legacy_end_button: "Turn them off"
   legacy_end_confirm: "Turn off every link, key and sign-in from before instances? Anyone still using one will need a new one."
 

@@ -323,6 +323,18 @@ webhooks:
 
 # The Files screen and /api/files. Files are always encrypted on disk, whatever
 # encrypt_at_rest says.
+kv:
+  # The key-value store: text values under names, per account, read and
+  # written with an API key (GET and PUT /api/kv/<name>). false hides the
+  # Store screen and makes every /api/kv and /api/store route answer 404.
+  # Values already stored stay.
+  enabled: true                    # [live]
+  # The largest value, in bytes. 262144 is 256 KiB. Must stay at least
+  # 4096 bytes under server.body_limit_bytes.
+  max_value_bytes: 262144          # [live]
+  # How many names one account may keep.
+  max_keys_per_account: 10000      # [live]
+
 files:
   # false hides the screen and makes every /api/files route answer 404. Files
   # already uploaded stay on disk.

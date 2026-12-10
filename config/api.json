@@ -12212,6 +12212,7 @@
     },
     "/api/owner/instances": {
       "get": {
+        "description": "Every instance, for the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
         "operationId": "get_api_owner_instances",
         "responses": {
           "200": {
@@ -12232,6 +12233,13 @@
                     "legacy_instance": {
                       "description": "The instance they work in.",
                       "type": "string"
+                    },
+                    "legacy_used_30d": {
+                      "description": "How many of them were used in the last 30 days: sessions, keys and links, each counted once. Only while they still work.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -12243,6 +12251,12 @@
               }
             },
             "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
           },
           "404": {
             "$ref": "#/components/responses/E404"
@@ -12257,15 +12271,20 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "Every instance",
         "tags": [
           "Instances"
         ],
-        "x-required-role": "owner"
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
       },
       "post": {
+        "description": "Makes an instance and its first instance admin, and answers that admin's one-use login link. For the owner's session in control, or a service account's admin key in control (ProjectPortal's); a key also gets portal_key, an admin key for a service account of the same name inside the new instance, lasting as long as the calling key.",
         "operationId": "post_api_owner_instances",
         "requestBody": {
           "content": {
@@ -12330,6 +12349,17 @@
                       "description": "0 when unlimited.",
                       "type": "integer"
                     },
+                    "portal_key": {
+                      "description": "Only when a control key made the instance: an admin key, shown only now, for a service account of the same name inside it.",
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/NewAPIKey"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "unlimited": {
                       "type": "boolean"
                     }
@@ -12352,6 +12382,9 @@
           "400": {
             "$ref": "#/components/responses/E400"
           },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
           "403": {
             "$ref": "#/components/responses/E403"
           },
@@ -12368,13 +12401,17 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "Create an instance",
         "tags": [
           "Instances"
         ],
-        "x-required-role": "owner"
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
       }
     },
     "/api/owner/instances/legacy-credentials/end": {
@@ -12508,6 +12545,7 @@
     },
     "/api/owner/instances/{iid}/admins": {
       "post": {
+        "description": "Makes an account of an instance its instance admin (on: true), or an admin again (on: false). For the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
         "operationId": "post_api_owner_instances_iid_admins",
         "parameters": [
           {
@@ -12572,6 +12610,9 @@
           "400": {
             "$ref": "#/components/responses/E400"
           },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
           "403": {
             "$ref": "#/components/responses/E403"
           },
@@ -12591,13 +12632,17 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "Appoint or remove an instance admin",
         "tags": [
           "Instances"
         ],
-        "x-required-role": "owner"
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
       }
     },
     "/api/owner/instances/{iid}/archive": {
@@ -13058,6 +13103,7 @@
     },
     "/api/owner/instances/{iid}/rename": {
       "post": {
+        "description": "Renames an instance. For the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
         "operationId": "post_api_owner_instances_iid_rename",
         "parameters": [
           {
@@ -13118,6 +13164,9 @@
           "400": {
             "$ref": "#/components/responses/E400"
           },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
           "403": {
             "$ref": "#/components/responses/E403"
           },
@@ -13137,13 +13186,17 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "Rename an instance",
         "tags": [
           "Instances"
         ],
-        "x-required-role": "owner"
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
       }
     },
     "/api/owner/instances/{iid}/restore": {

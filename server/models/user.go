@@ -92,6 +92,11 @@ type User struct {
 	// links for the owner (portal contract owner_sign_in, see portal.go).
 	// Only the owner turns it on or off.
 	SignsInOwner bool `json:"signs_in_owner,omitempty"`
+	// MadeByControl marks the service account a control key made inside a
+	// new instance (portal contract instance_admin_sign_in, spec INST-26,
+	// INST-33). It alone, besides the seat, may reissue an instance admin's
+	// login link. Set only by ConnectPortalFromControl, never by a route.
+	MadeByControl bool `json:"made_by_control,omitempty"`
 	// PinHash is the optional PIN asked for when someone signs back in
 	// through an invite link. It is not a password: nothing else checks it.
 	// See pin.go.

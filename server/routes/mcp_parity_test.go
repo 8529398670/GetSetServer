@@ -15,6 +15,7 @@ import (
 
 	apidoc "github.com/8529398670/GetSetServer/server/apidoc"
 	mcp "github.com/8529398670/GetSetServer/server/mcp"
+	models "github.com/8529398670/GetSetServer/server/models"
 )
 
 // The rule these hold: everything a person can do in the app, an API key can
@@ -102,10 +103,19 @@ func TestEveryKeyRouteIsAnMCPTool( t *testing.T ) {
 // What config/api.json says about each route's callers is what the guards
 // do: a route listed for API keys is not turned away for being called with
 // one, and a session-only route is. Called with the owner's admin key, so
-// only RequireSession and RequireOwner can say no to the key itself.
+// only RequireSession and RequireOwner can say no to the key itself. The
+// Instances routes a key may call take only a control key (spec INST-33), so
+// they are called with ProjectPortal's, and the owner's own key must get the
+// 404 there.
 func TestTheSpecSaysWhoMayCallEachRoute( t *testing.T ) {
 	operations := specOperations( t )
 	fixture := newParityFixture( t )
+	control_key := ""
+	control := fixture.handlers.Instances.Control()
+	control_owner , err := models.CreateUser( control , "Owner" , models.RoleAdmin )
+	if err != nil { t.Fatal( err ) }
+	if control_key , _ , _ , err = models.ConnectPortal( control , control_owner.ID , models.DefaultPortalName , time.Hour ); err != nil { t.Fatal( err ) }
+	fixture.cfg.Instances.OwnerTwoFactorRequired = false
 	parameter := regexp.MustCompile( `\{\w+\}` )
 	names := []string{}
 	for name , operation := range operations {
@@ -116,12 +126,11 @@ func TestTheSpecSaysWhoMayCallEachRoute( t *testing.T ) {
 	}
 	sort.Strings( names )
 	problems := []string{}
-	for _ , name := range names {
-		operation := operations[ name ]
+	call := func( operation specOperation , key string ) ( refused bool , status string ) {
 		path := parameter.ReplaceAllString( operation.Path , "999" )
 		request , _ := http.NewRequest( operation.Method , path , bytes.NewReader( []byte( "{}" ) ) )
 		request.Header.Set( "Content-Type" , "application/json" )
-		request.Header.Set( "Authorization" , "Bearer " + fixture.adminKey )
+		request.Header.Set( "Authorization" , "Bearer " + key )
 		response , err := fixture.app.Test( request , fiber.TestConfig{ Timeout: 10 * time.Second } )
 		if err != nil { t.Fatal( err ) }
 		raw , _ := io.ReadAll( response.Body )
@@ -132,13 +141,27 @@ func TestTheSpecSaysWhoMayCallEachRoute( t *testing.T ) {
 		json.Unmarshal( raw , &reply )
 		// Rotating the key the walk calls with gives it a new secret: go on with that.
 		if operation.Path == "/api/keys/self/rotate" && response.StatusCode == fiber.StatusOK { fixture.adminKey = reply.Credential }
-		refused := ( response.StatusCode == fiber.StatusForbidden && strings.Contains( reply.Error , "requires a signed-in session" ) ) ||
+		refused = ( response.StatusCode == fiber.StatusForbidden && strings.Contains( reply.Error , "requires a signed-in session" ) ) ||
 			( response.StatusCode == fiber.StatusNotFound && reply.Error == "not_found" )
+		status = response.Status
+		return
+	}
+	for _ , name := range names {
+		operation := operations[ name ]
+		key := fixture.adminKey
+		control_only := operation.KeyOK && strings.HasPrefix( operation.Path , "/api/owner/instances" )
+		if control_only {
+			if refused , status := call( operation , fixture.adminKey ); refused == false {
+				problems = append( problems , name + ": takes only a control key, but the owner's own key got " + status )
+			}
+			key = control_key
+		}
+		refused , status := call( operation , key )
 		if operation.KeyOK && refused {
 			problems = append( problems , name + ": config/api.json lists apiKey, but a key is turned away" )
 		}
 		if operation.KeyOK == false && refused == false {
-			problems = append( problems , name + ": config/api.json says session only, but a key got " + response.Status )
+			problems = append( problems , name + ": config/api.json says session only, but a key got " + status )
 		}
 	}
 	if len( problems ) > 0 { t.Fatal( strings.Join( problems , "\n" ) ) }

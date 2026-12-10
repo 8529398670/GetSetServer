@@ -288,7 +288,10 @@ func IssueLoginLink( store *db.Store , user_id uint64 , options LoginLinkOptions
 	err = store.Write( func( tx *db.Tx ) ( tx_err error ) {
 		target := &User{}
 		if tx_err = tx.Get( db.BucketUsers , encryption.Uint64ToBytes( user_id ) , target ); tx_err != nil { return }
-		if tx_err = mayActOnTx( tx , options.ActorID , target ); tx_err != nil { return }
+		if tx_err = mayActOnTx( tx , options.ActorID , target ); tx_err != nil {
+			if errors.Is( tx_err , ErrOwnerRequired ) == false || controlPortalSignsInTx( tx , options.ActorID , target ) == false { return }
+			tx_err = nil
+		}
 		if target.IsService() {
 			tx_err = ErrServiceAccount
 			return
@@ -513,4 +516,19 @@ func dummyCompare( value string ) {
 		dummyHash , _ = encryption.BcryptHash( encryption.GenerateURLToken( 24 ) )
 	} )
 	encryption.BcryptCompare( dummyHash , value )
+}
+
+// controlPortalSignsInTx is the one step the ladder (mayActOnTx) allows
+// besides its own rules (portal contract instance_admin_sign_in, spec
+// INST-26): the service account a control key made inside this instance
+// (MadeByControl) may issue a login link for one of its instance admins, so
+// ProjectPortal can open the app for a group's admin more than once. Nothing
+// else: it does not change, disable, revoke or delete an instance admin, and
+// no other admin or service account gets it.
+func controlPortalSignsInTx( tx *db.Tx , actor_id uint64 , target *User ) ( allowed bool ) {
+	if actor_id == 0 || target.IsInstanceAdmin() == false { return }
+	actor := &User{}
+	if tx.Get( db.BucketUsers , encryption.Uint64ToBytes( actor_id ) , actor ) != nil { return }
+	allowed = actor.IsService() && actor.MadeByControl && actor.Disabled() == false
+	return
 }

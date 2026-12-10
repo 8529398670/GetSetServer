@@ -65,7 +65,18 @@ const (
 
 	metaLegacyInstance    = "legacy_instance"
 	metaLegacyCredentials = "legacy_credentials"
+	// metaLegacyUses is when each two-part credential was last used, by day:
+	// "session:<id>", "key:<id>" or "link:<id>" -> "2006-01-02" (UTC).
+	metaLegacyUses = "legacy_uses"
+
+	// LegacyWindowDays is how far back the Instances screen counts legacy use
+	// (spec INST-16).
+	LegacyWindowDays = 30
+	legacyDay        = "2006-01-02"
 )
+
+// legacyClock is time.Now, swapped by tests.
+var legacyClock = time.Now
 
 var (
 	// ErrUnknown is an instance id that is not in the registry, or not
@@ -194,6 +205,11 @@ type Manager struct {
 	legacyIID string
 	legacyOn  bool
 	closed    bool
+
+	// legacyUses is metaLegacyUses in memory. usesMu keeps its writes to
+	// control.db in order, so an older copy never lands over a newer one.
+	legacyUses map[string]string
+	usesMu     sync.Mutex
 }
 
 // Open opens control.db and loads the registry. A server from before
@@ -216,6 +232,7 @@ func Open( cfg *config.Config ) ( manager *Manager , err error ) {
 		control:   control,
 		registry:  map[string]Instance{},
 		open:      map[string]*openStore{},
+		legacyUses: map[string]string{},
 	}
 	if err = manager.load(); err != nil {
 		control.Close()
@@ -242,6 +259,12 @@ func ( manager *Manager ) load() ( err error ) {
 		return
 	}
 	manager.legacyIID , manager.legacyOn = legacy_iid , legacy_on && legacy_iid != ""
+	uses := map[string]string{}
+	if get_err := manager.control.Get( db.BucketMeta , []byte( metaLegacyUses ) , &uses ); get_err != nil && errors.Is( get_err , db.ErrNotFound ) == false {
+		err = get_err
+		return
+	}
+	if manager.legacyOn { manager.legacyUses = uses }
 	return
 }
 
@@ -310,8 +333,58 @@ func ( manager *Manager ) EndLegacy() ( err error ) {
 	if err = manager.control.Put( db.BucketMeta , []byte( metaLegacyCredentials ) , false ); err != nil { return }
 	manager.mu.Lock()
 	manager.legacyOn = false
+	manager.legacyUses = map[string]string{}
 	if open , ok := manager.open[ manager.legacyIID ]; ok { open.store.SetLegacy( false ) }
 	manager.mu.Unlock()
+	if delete_err := manager.control.Delete( db.BucketMeta , []byte( metaLegacyUses ) ); delete_err != nil && errors.Is( delete_err , db.ErrNotFound ) == false {
+		err = delete_err
+	}
+	return
+}
+
+// NoteLegacyUse records that a two-part credential just resolved: kind is
+// "session", "key" or "link", id its record id. control.db is written at most
+// once per credential per day, and drops days past the window as it goes.
+// A failed write only loses the count, never the request, so it is not
+// returned.
+func ( manager *Manager ) NoteLegacyUse( kind string , id string ) {
+	today := legacyClock().UTC().Format( legacyDay )
+	key := kind + ":" + id
+	manager.mu.Lock()
+	if manager.legacyOn == false || manager.legacyUses[ key ] == today {
+		manager.mu.Unlock()
+		return
+	}
+	manager.legacyUses[ key ] = today
+	manager.mu.Unlock()
+
+	manager.usesMu.Lock()
+	defer manager.usesMu.Unlock()
+	cutoff := legacyClock().UTC().AddDate( 0 , 0 , -LegacyWindowDays ).Format( legacyDay )
+	manager.mu.Lock()
+	snapshot := make( map[string]string , len( manager.legacyUses ) )
+	for use_key , day := range manager.legacyUses {
+		if day < cutoff {
+			delete( manager.legacyUses , use_key )
+			continue
+		}
+		snapshot[ use_key ] = day
+	}
+	on := manager.legacyOn
+	manager.mu.Unlock()
+	if on == false { return }
+	_ = manager.control.Put( db.BucketMeta , []byte( metaLegacyUses ) , snapshot )
+}
+
+// LegacyUsed is how many two-part credentials were used in the last
+// LegacyWindowDays days (spec INST-16).
+func ( manager *Manager ) LegacyUsed() ( count int ) {
+	cutoff := legacyClock().UTC().AddDate( 0 , 0 , -LegacyWindowDays ).Format( legacyDay )
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	for _ , day := range manager.legacyUses {
+		if day >= cutoff { count++ }
+	}
 	return
 }
 

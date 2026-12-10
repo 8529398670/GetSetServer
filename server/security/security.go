@@ -291,6 +291,15 @@ func NameKey( c fiber.Ctx , name string ) ( key string ) {
 	return
 }
 
+// NoteLegacy counts a credential that just resolved, if it is a two-part one
+// from before instances, for the Instances screen (spec INST-16). kind is
+// "session", "key" or "link". Call it only once the credential was accepted.
+func ( guard *Guard ) NoteLegacy( kind string , credential string ) {
+	parts := strings.Split( strings.Trim( strings.TrimSpace( credential ) , "/" ) , "." )
+	if len( parts ) != 2 || parts[ 0 ] == "" { return }
+	guard.Instances.NoteLegacyUse( kind , parts[ 0 ] )
+}
+
 func ( guard *Guard ) legacyScope() ( scope string ) {
 	scope , _ = guard.Instances.Legacy()
 	return
@@ -571,7 +580,10 @@ func ( guard *Guard ) resolveSession( c fiber.Ctx ) ( actor *Actor ) {
 		give_back()
 		return
 	}
-	if scope == "" { scope = guard.legacyScope() }
+	if scope == "" {
+		scope = guard.legacyScope()
+		guard.NoteLegacy( "session" , credential )
+	}
 	guard.bind( c , scope , store , give_back )
 
 	// The browser drops the cookie at its own expiry, so extending only the
@@ -646,6 +658,7 @@ func ( guard *Guard ) resolveAPIKey( c fiber.Ctx ) ( actor *Actor ) {
 		return
 	}
 	guard.bind( c , scope , store , give_back )
+	guard.NoteLegacy( "key" , credential )
 
 	actor = &Actor{
 		User:   user,
@@ -855,6 +868,32 @@ func ( guard *Guard ) RequireControl( c fiber.Ctx ) ( err error ) {
 		return
 	}
 	err = c.Next()
+	return
+}
+
+// RequireOwnerOrControlKey is RequireOwner for the Instances routes a control
+// key may also call: listing, creating and renaming instances, and appointing
+// their instance admins (spec INST-33).
+// It lets through the owner's own session, or an admin-role API key of a
+// service account in control, which is how ProjectPortal holds one. Every
+// other Instances route stays the owner's session's alone. Anyone else gets
+// the 404 an unknown route gets. It runs after RequireAdmin and
+// RequireControl.
+func ( guard *Guard ) RequireOwnerOrControlKey( c fiber.Ctx ) ( err error ) {
+	if IsOwner( c ) == false && IsControlKey( c ) == false {
+		err = c.Status( fiber.StatusNotFound ).JSON( apidoc.ErrorBody( fiber.StatusNotFound , "not_found" , apidoc.CodeNotFound ) )
+		return
+	}
+	err = c.Next()
+	return
+}
+
+// IsControlKey is true for an admin-role API key of a service account, in
+// control: the key ProjectPortal holds for the whole container (INST-33).
+func IsControlKey( c fiber.Ctx ) ( result bool ) {
+	actor := ActorFrom( c )
+	if actor == nil || actor.APIKey == nil || InControl( c ) == false { return }
+	result = actor.User.IsService() && actor.APIKey.Role == models.RoleAdmin
 	return
 }
 

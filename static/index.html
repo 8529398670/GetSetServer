@@ -256,8 +256,9 @@
 
           <!-- A login link for your own account, to sign in on another device.
                Any signed-in user may mint one; see Api.createMyLoginLink.
-               A viewer may not, so the whole card is a write. -->
-          <section class="card" data-write>
+               A viewer may not, so the whole card is a write. The owner seat
+               has none of its own, so app.js hides it there. -->
+          <section id="my-link-panel" class="card" data-write>
             <div class="card-body">
               <h3 class="card-title" data-i18n="account.device_heading"></h3>
               <p class="text-body-secondary" data-i18n="account.device_description"></p>
@@ -1312,6 +1313,7 @@
             <div class="card-body">
               <h3 class="card-title" data-i18n="instances.legacy_heading"></h3>
               <p data-i18n="instances.legacy_text"></p>
+              <p id="legacy-used" class="text-body-secondary"></p>
               <button type="button" id="legacy-end-button" class="btn btn-outline-danger" data-i18n="instances.legacy_end_button"></button>
             </div>
           </section>

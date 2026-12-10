@@ -896,19 +896,21 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.returnToControl , handlers.Guard.RequireOwner )
 	apidoc.Mount( app , "GET" , "/api/owner/instances" , apidoc.Op{
 		Summary: "Every instance",
+		Description: "Every instance, for the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
 		Tag: "Instances",
-		Access: apidoc.SessionOnly,
-		Role: apidoc.Owner,
-		Errors: []int{ 404 },
-	} , handlers.listInstances , handlers.Guard.RequireOwner , handlers.Guard.RequireControl )
+		Role: apidoc.Admin,
+		MCPHTTP: "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+		Errors: []int{ 401 , 403 , 404 },
+	} , handlers.listInstances , handlers.Guard.RequireAdmin , handlers.Guard.RequireControl , handlers.Guard.RequireOwnerOrControlKey )
 	apidoc.Mount( app , "POST" , "/api/owner/instances" , apidoc.Op{
 		Summary: "Create an instance",
+		Description: "Makes an instance and its first instance admin, and answers that admin's one-use login link. For the owner's session in control, or a service account's admin key in control (ProjectPortal's); a key also gets portal_key, an admin key for a service account of the same name inside the new instance, lasting as long as the calling key.",
 		Tag: "Instances",
-		Access: apidoc.SessionOnly,
-		Role: apidoc.Owner,
+		Role: apidoc.Admin,
+		MCPHTTP: "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
 		Status: 201,
-		Errors: []int{ 400 , 403 , 404 },
-	} , handlers.createInstance , handlers.Guard.RequireOwner , handlers.Guard.RequireControl )
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.createInstance , handlers.Guard.RequireAdmin , handlers.Guard.RequireControl , handlers.Guard.RequireOwnerOrControlKey )
 	apidoc.Mount( app , "POST" , "/api/owner/instances/legacy-credentials/end" , apidoc.Op{
 		Summary: "Stop credentials from before instances working",
 		Tag: "Instances",
@@ -925,11 +927,12 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.listInstanceAccounts , handlers.Guard.RequireOwner , handlers.Guard.RequireControl )
 	apidoc.Mount( app , "POST" , "/api/owner/instances/{iid}/admins" , apidoc.Op{
 		Summary: "Appoint or remove an instance admin",
+		Description: "Makes an account of an instance its instance admin (on: true), or an admin again (on: false). For the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
 		Tag: "Instances",
-		Access: apidoc.SessionOnly,
-		Role: apidoc.Owner,
-		Errors: []int{ 400 , 403 , 404 , 409 , 503 },
-	} , handlers.setInstanceAdmin , handlers.Guard.RequireOwner , handlers.Guard.RequireControl )
+		Role: apidoc.Admin,
+		MCPHTTP: "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 , 503 },
+	} , handlers.setInstanceAdmin , handlers.Guard.RequireAdmin , handlers.Guard.RequireControl , handlers.Guard.RequireOwnerOrControlKey )
 	apidoc.Mount( app , "POST" , "/api/owner/instances/{iid}/archive" , apidoc.Op{
 		Summary: "Archive an instance",
 		Tag: "Instances",
@@ -968,11 +971,12 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.setInstanceLimits , handlers.Guard.RequireOwner , handlers.Guard.RequireControl )
 	apidoc.Mount( app , "POST" , "/api/owner/instances/{iid}/rename" , apidoc.Op{
 		Summary: "Rename an instance",
+		Description: "Renames an instance. For the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
 		Tag: "Instances",
-		Access: apidoc.SessionOnly,
-		Role: apidoc.Owner,
-		Errors: []int{ 400 , 403 , 404 , 410 },
-	} , handlers.renameInstance , handlers.Guard.RequireOwner , handlers.Guard.RequireControl )
+		Role: apidoc.Admin,
+		MCPHTTP: "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+		Errors: []int{ 400 , 401 , 403 , 404 , 410 },
+	} , handlers.renameInstance , handlers.Guard.RequireAdmin , handlers.Guard.RequireControl , handlers.Guard.RequireOwnerOrControlKey )
 	apidoc.Mount( app , "POST" , "/api/owner/instances/{iid}/restore" , apidoc.Op{
 		Summary: "Bring an archived instance back",
 		Tag: "Instances",

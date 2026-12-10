@@ -1,11 +1,10 @@
 # Written by the skill that scaffolded this app; `webserver-upgrade` reads and
 # updates it. Commit it: it is how an update knows where this app started.
 skill: go-webserver
-commit: 85a9128ee0b2f0550d6508a1ef63d48c7cf60dab
+commit: 044fdd91faac27d219d8b096676044f942780578
 project_name: "GetSetServer"
 slug: getsetserver
 module_path: github.com/8529398670/GetSetServer
 port: 37535
 features: [files, api_keys, mcp, webhooks, invite_links, passwords, two_factor, metrics, backups]
-pruned: []
 tests: false

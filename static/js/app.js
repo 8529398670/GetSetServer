@@ -23,6 +23,12 @@ const App = {
     return this.isAdminRole( me.role );
   },
 
+  // The owner inside an instance (spec INST-21): signed in from the Instances
+  // screen, with no password, PIN, two-factor or login link of its own.
+  isSeat( me ) {
+    return me.kind === "owner";
+  },
+
   // Whether this page shows the instance's own admin screens: an admin,
   // inside an instance (control has none).
   inInstanceAdmin() {
@@ -215,6 +221,7 @@ const App = {
 
     Dom.onSubmit( Dom.get( "rename-form" ) , this.onRename.bind( this ) );
     Dom.get( "logout-button" ).addEventListener( "click" , this.onLogout.bind( this ) );
+    Dom.show( Dom.get( "my-link-panel" ) , !this.isSeat( me ) );
     Dom.onPress( Dom.get( "my-link-button" ) , this.onMyLoginLink.bind( this ) );
     Dom.get( "my-link-cancel-button" ).addEventListener( "click" , this.onCancelMyLoginLink.bind( this ) );
     this.showMyLiveLink( me.login_link );

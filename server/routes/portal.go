@@ -60,7 +60,7 @@ type portalConnectRequest struct {
 // one more admin key for it that may make keys and never sign-in links.
 //
 // @route("POST /api/owner/portal/connect", summary="Connect ProjectPortal",
-//     tag="Owner", role=OWNER, feature="api_keys", status=201, errors=(409,),
+//     tag="Owner", role=OWNER, feature="api_keys", status=201, errors=(403, 409),
 //     description="Makes the service account named name (ProjectPortal when left out) if there is none, and "
 //         "one admin key for it, lasting days (1-365), that may make keys for other accounts and never makes "
 //         "sign-in links for other admins. owner_sign_in true also lets it sign you, the owner, in. Answers with the key and its credential, shown only now: paste it into "
@@ -70,6 +70,12 @@ func ( handlers *Handlers ) connectPortal( c fiber.Ctx , in *portalConnectReques
 	name := in.Name
 	if name == "" { name = models.DefaultPortalName }
 	ttl := time.Duration( in.Days ) * 24 * time.Hour
+	// A key in control lists and creates instances (spec INST-33), so making
+	// one waits for the owner's two-factor, as a second instance does (INST-23).
+	if security.InControl( c ) && handlers.cfg().Instances.OwnerTwoFactorRequired && security.UserFrom( c ).TwoFactorOn() == false {
+		err = refuse( fiber.StatusForbidden , "turn two-factor sign-in on for your account before connecting ProjectPortal to the whole server" ).coded( apidoc.CodeTwoFactorNeeded )
+		return
+	}
 	if err = handlers.accountRoom( c ); err != nil { return }
 	credential , key , user , connect_err := models.ConnectPortal( handlers.store( c ) , security.UserFrom( c ).ID , name , ttl )
 	switch {

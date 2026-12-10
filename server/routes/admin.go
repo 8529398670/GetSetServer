@@ -633,9 +633,15 @@ func ( refused *refusal ) Refused() ( status int , message string ) {
 }
 
 func ( refused *refusal ) send( c fiber.Ctx ) ( err error ) {
-	if refused.status >= 500 {
+	// A failure on our side is a 500 whose cause goes to the log. A 5xx we
+	// state on purpose, with a code (503 instance_offline), is an answer,
+	// and goes out as it is.
+	if refused.status >= 500 && refused.code == "" {
 		err = serverError( c , refused.cause )
 		return
+	}
+	if refused.status == fiber.StatusServiceUnavailable && len( c.Response().Header.Peek( fiber.HeaderRetryAfter ) ) == 0 {
+		c.Set( fiber.HeaderRetryAfter , unavailableRetrySeconds )
 	}
 	body := apidoc.ErrorBody( refused.status , refused.message , refused.code )
 	for name , value := range refused.extra {
@@ -644,6 +650,10 @@ func ( refused *refusal ) send( c fiber.Ctx ) ( err error ) {
 	err = c.Status( refused.status ).JSON( body )
 	return
 }
+
+// unavailableRetrySeconds is the Retry-After on a 503 refusal, as the
+// credential check gives one for an instance being restored.
+const unavailableRetrySeconds = "30"
 
 // refuse is a refusal with the caller's mistake in it. internalFailure is
 // ours: a 500 whose cause goes to the log.

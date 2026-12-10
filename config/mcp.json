@@ -32,6 +32,10 @@
       "route": "GET /api/mcp.md"
     },
     {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "GET /api/owner/instances"
+    },
+    {
       "reason": "Scraped by Prometheus over HTTP.",
       "route": "GET /metrics"
     },
@@ -66,6 +70,18 @@
     {
       "reason": "The browser's own activity reports (track.js), not an action.",
       "route": "POST /api/logs/events"
+    },
+    {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "POST /api/owner/instances"
+    },
+    {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "POST /api/owner/instances/{iid}/admins"
+    },
+    {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "POST /api/owner/instances/{iid}/rename"
     },
     {
       "reason": "ProjectPortal's own call: a way in as the owner is never an agent's tool.",

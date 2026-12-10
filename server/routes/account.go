@@ -220,6 +220,7 @@ func ( handlers *Handlers ) capabilities() ( result []string ) {
 	if keys { result = append( result , "owner_sign_in" ) }
 	result = append( result , "user_theme" )
 	result = append( result , "instances" )
+	if keys { result = append( result , "instance_admin_sign_in" ) }
 	return
 }
 

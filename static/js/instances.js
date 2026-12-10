@@ -67,6 +67,8 @@ const Instances = {
     Dom.text( Dom.get( "instances-disk" ) , disk );
     Dom.show( Dom.get( "instances-disk" ) , disk !== "" );
     Dom.show( Dom.get( "legacy-box" ) , listing.legacy_credentials );
+    const used = listing.legacy_used_30d || 0;
+    Dom.text( Dom.get( "legacy-used" ) , used === 0 ? I18n.get( "instances.legacy_used_none" ) : I18n.get( "instances.legacy_used" ).replace( "{count}" , String( used ) ) );
 
     const body = Dom.get( "instances-table" ).querySelector( "tbody" );
     Dom.swap( body , ...listing.instances.map( ( instance ) => Dom.el( "tr" , { attrs: { "data-key": "instance-" + instance.iid } , children: [
