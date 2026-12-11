@@ -147,6 +147,7 @@ func New( manager *instances.Manager , settings *config.Holder , guard *security
 // pages a link opens and the catch-alls are written out here.
 func ( handlers *Handlers ) Register( app *fiber.App ) {
 	// Resolve the session once, before anything else looks at the request.
+	handlers.Guard.ShortKVPath = shortKVPath
 	app.Use( handlers.Guard.LoadUser )
 	apidoc.CheckCSRF = handlers.Guard.CheckCSRF
 	apidoc.LogFailure = bulkFailure

@@ -33,6 +33,11 @@ curl -H "Authorization: Bearer $KEY" $URL/api/store
 
 Use `--data-binary`, not `-d`: `-d` drops newlines.
 
+An instance admin can give these a short address on the Store screen (or
+`POST /api/admin/kv-url`): a slug they type or generate, so values are also at
+`$URL/<slug>/greeting`, or no slug, so they are at `$URL/greeting`. Only
+requests with an API key use it, and `/api/kv/<key>` keeps working.
+
 - A key is 1-200 characters of letters, digits and `. _ ~ : @ -`.
 - A value is UTF-8 text up to `kv.max_value_bytes` (256 KiB by default).
 - A missing key answers 404, and every refusal is JSON `{"error", "code"}`.

@@ -164,7 +164,8 @@ func ( handlers *Handlers ) getRawKV( c fiber.Ctx , in *kvKeyPath ) ( err error 
 
 const kvRawSetDescription = "The raw body is the value: UTF-8 text, up to kv.max_value_bytes. Use curl --data-binary " +
 	"(plain -d drops newlines). An empty body stores an empty value. A browser session sends its csrf token in " +
-	"the X-CSRF-Token header."
+	"the X-CSRF-Token header. When this instance's admin set a short address (GET /api/kv-url), an API key reaches " +
+	"the same value at its base + key too."
 
 // @route("PUT /api/kv/{key}", summary="Set a value from plain text",
 //     tag="Store", feature="kv", body_type="text/plain", errors=(409, 413),

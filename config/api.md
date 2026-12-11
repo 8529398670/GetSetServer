@@ -4292,8 +4292,10 @@ The disk, and each instance's share
 
 | Method | Path | Summary | Who may call |
 |---|---|---|---|
+| POST | [`/api/admin/kv-url`](#post-apiadminkv-url) | Set the store's short address | browser session or API key, admins |
 | POST | [`/api/bulk/store/delete`](#post-apibulkstoredelete) | Delete a value, for many at once | browser session or API key, anyone signed in |
 | POST | [`/api/bulk/store/restore`](#post-apibulkstorerestore) | Restore a deleted value, for many at once | browser session or API key, anyone signed in |
+| GET | [`/api/kv-url`](#get-apikv-url) | The store's address | browser session or API key, anyone signed in |
 | GET | [`/api/kv/{key}`](#get-apikvkey) | Get a value as plain text | browser session or API key, anyone signed in |
 | POST | [`/api/kv/{key}`](#post-apikvkey) | Set a value from plain text (POST) | browser session or API key, anyone signed in |
 | DELETE | [`/api/kv/{key}`](#delete-apikvkey) | Delete a value | browser session or API key, anyone signed in |
@@ -4302,6 +4304,36 @@ The disk, and each instance's share
 | POST | [`/api/store/{key}`](#post-apistorekey) | Set a value | browser session or API key, anyone signed in |
 | POST | [`/api/store/{key}/delete`](#post-apistorekeydelete) | Delete a value | browser session or API key, anyone signed in |
 | POST | [`/api/store/{key}/restore`](#post-apistorekeyrestore) | Restore a deleted value | browser session or API key, anyone signed in |
+
+### POST /api/admin/kv-url
+
+Set the store's short address
+
+Turn the short address on or off and set its slug: API keys of this instance then reach /api/kv/<key> also at /<slug>/<key>, or at /<key> with an empty slug. generate makes a random a-z0-9 slug of that length. Some slugs are refused because the server already answers them (api, docs, admin, ...). /api/kv/<key> keeps working.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_set_kv_address`](mcp.md#admin_set_kv_address) |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `enabled` | boolean | yes |  | Let API keys use the short address. |
+| `generate` | integer | no | 0 to 32 | Make a random slug of this many characters of a-z0-9 (4 to 32) instead of using slug. |
+| `slug` | string | no | at most 64 characters | 1-64 characters of a-z, 0-9, - and _. Empty or left out: values sit at the site root. Ignored when generate is given. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `base` | string | yes |  | The path values are reached at with an API key: /<slug>/, /, or /api/kv/ while the short address is off. /api/kv/ always works too. |
+| `enabled` | boolean | yes |  | Whether API keys may use the short address. |
+| `ok` | boolean | yes |  |  |
+| `slug` | string | yes |  | The first path segment of the short address. Empty: values sit at the site root. |
 
 ### POST /api/bulk/store/delete
 
@@ -4352,6 +4384,22 @@ Runs POST /api/store/{key}/restore once per item: items holds each one's id and 
 **Reply 200**: Success
 
 [`BulkReply`](#bulkreply).
+
+### GET /api/kv-url
+
+The store's address
+
+Where an API key reaches the plain-text store: /api/kv/<key>, and, when this instance's admin turned it on, the short address base + <key>.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`kv_address`](mcp.md#kv_address) |
+| Errors | 401, 404, 429, 503 |
+
+**Reply 200**: Success
+
+[`StoreAddress`](#storeaddress).
 
 ### GET /api/kv/{key}
 
@@ -5004,6 +5052,14 @@ One of these:
 |---|---|---|---|---|
 | `challenge` | string | yes |  |  |
 | `two_factor` | boolean | yes |  |  |
+
+### StoreAddress
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `base` | string | yes |  | The path values are reached at with an API key: /<slug>/, /, or /api/kv/ while the short address is off. /api/kv/ always works too. |
+| `enabled` | boolean | yes |  | Whether API keys may use the short address. |
+| `slug` | string | yes |  | The first path segment of the short address. Empty: values sit at the site root. |
 
 ### StoredValue
 

@@ -453,3 +453,23 @@ func BytesToUint64( raw []byte ) ( result uint64 ) {
 	result = binary.BigEndian.Uint64( raw )
 	return
 }
+
+// slugAlphabet is what GenerateSlug draws from: lowercase letters and digits.
+const slugAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+// GenerateSlug returns slug_length random characters of a-z0-9. A byte at or
+// above the largest multiple of the alphabet's size is drawn again, so every
+// character is equally likely.
+func GenerateSlug( slug_length int ) ( result string ) {
+	limit := byte( 256 - ( 256 % len( slugAlphabet ) ) )
+	out := make( []byte , 0 , slug_length )
+	for len( out ) < slug_length {
+		for _ , value := range GenerateRandomBytes( slug_length ) {
+			if value >= limit { continue }
+			out = append( out , slugAlphabet[ int( value ) % len( slugAlphabet ) ] )
+			if len( out ) == slug_length { break }
+		}
+	}
+	result = string( out )
+	return
+}

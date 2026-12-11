@@ -132,6 +132,11 @@ type Guard struct {
 	// requests_per_minute (spec INST-32).
 	budgets_lock sync.Mutex
 	budgets      map[string]*budget
+	// ShortKVPath, when set, answers the /api/kv/<key> path a request with an
+	// API key means by a short address its instance's admin chose (routes
+	// kv_url.go), or ok false. LoadUser rewrites the path before anything
+	// else looks at it, so every rule of /api/kv applies unchanged.
+	ShortKVPath func( store *db.Store , path string ) ( rewritten string , ok bool )
 }
 
 // budget is one instance's count for the minute that began at start.
@@ -445,6 +450,7 @@ func ( guard *Guard ) LoadUser( c fiber.Ctx ) ( err error ) {
 	// happens to be in the jar. A bad key is no one, not the cookie.
 	if hasBearer( c ) {
 		actor = guard.resolveAPIKey( c )
+		guard.rewriteShortKV( c , actor )
 	} else {
 		actor = guard.resolveSession( c )
 	}
@@ -474,6 +480,18 @@ func ( guard *Guard ) LoadUser( c fiber.Ctx ) ( err error ) {
 	}
 	err = c.Next()
 	return
+}
+
+// rewriteShortKV turns /<slug>/<key> (or /<key>) into /api/kv/<key> for a
+// request whose API key resolved in an instance with a short address on.
+// Control and a key that did not resolve are never rewritten.
+func ( guard *Guard ) rewriteShortKV( c fiber.Ctx , actor *Actor ) {
+	if actor == nil || guard.ShortKVPath == nil || InControl( c ) || apiPath( c.Path() ) { return }
+	store := BoundStore( c )
+	if store == nil { return }
+	if rewritten , ok := guard.ShortKVPath( store , c.Path() ); ok {
+		c.Path( rewritten )
+	}
 }
 
 // apiPath is a path the API answers, rather than the page.

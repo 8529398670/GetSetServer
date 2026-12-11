@@ -286,6 +286,14 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		MCPHTTP: "Manages API keys, which no MCP tool does.",
 		Errors: []int{ 400 , 401 , 403 , 404 },
 	} , handlers.revokeAnyAPIKey , handlers.featureGuards()[ "api_keys" ] , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "POST" , "/api/admin/kv-url" , apidoc.Op{
+		Summary: "Set the store's short address",
+		Description: "Turn the short address on or off and set its slug: API keys of this instance then reach /api/kv/<key> also at /<slug>/<key>, or at /<key> with an empty slug. generate makes a random a-z0-9 slug of that length. Some slugs are refused because the server already answers them (api, docs, admin, ...). /api/kv/<key> keeps working.",
+		Tag: "Store",
+		Role: apidoc.Admin,
+		Feature: "kv",
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.setKVURL , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireAdmin )
 	apidoc.Mount( app , "GET" , "/api/admin/storage" , apidoc.Op{
 		Summary: "Storage for everyone",
 		Description: "How many bytes everyone's files use together, and this instance's storage limit (0 for none).",
@@ -820,6 +828,13 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		BodyType: "text/plain",
 		Errors: []int{ 400 , 401 , 403 , 404 , 409 , 413 },
 	} , handlers.putRawKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "GET" , "/api/kv-url" , apidoc.Op{
+		Summary: "The store's address",
+		Description: "Where an API key reaches the plain-text store: /api/kv/<key>, and, when this instance's admin turned it on, the short address base + <key>.",
+		Tag: "Store",
+		Feature: "kv",
+		Errors: []int{ 401 , 404 },
+	} , handlers.getKVURL , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.MountStream( app , "GET" , "/api/language" , apidoc.Op{
 		Summary: "The UI's text",
 		Tag: "Account",
@@ -1534,6 +1549,13 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		AdminOnly: true,
 		Enabled: handlers.inviteLinksOn,
 	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/admin/kv-url" , handlers.setKVURL , mcp.Tool{
+		Name: "admin_set_kv_address",
+		Title: "Set the store's short address (admin)",
+		Description: "Turn the short address on or off and set its slug: API keys of this instance then reach /api/kv/<key> also at /<slug>/<key>, or at /<key> with an empty slug. generate makes a random a-z0-9 slug of that length. Some slugs are refused because the server already answers them (api, docs, admin, ...). /api/kv/<key> keeps working.",
+		AdminOnly: true,
+		Enabled: handlers.kvOn,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/admin/theme-defaults" , handlers.setThemeDefaults , mcp.Tool{
 		Name: "admin_set_theme_defaults",
 		Title: "Replace the default themes (admin)",
@@ -1674,6 +1696,13 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Description: "Reserve room for a file and get where to send it. The bytes do not go through MCP: POST each piece of chunk_bytes bytes (the last may be shorter), in order from index 0, as the raw body (Content-Type: application/octet-stream) to chunk_url with {index} filled in and the same Authorization: Bearer header this MCP connection uses. curl is a shell recipe that does all of it. Then call files_finish_upload.",
 		Enabled: handlers.filesOn,
 	} , handlers.startUploadTool ) )
+	server.Register( mcp.ForRoute( "GET /api/kv-url" , handlers.getKVURL , mcp.Tool{
+		Name: "kv_address",
+		Title: "The store's address",
+		Description: "Where an API key reaches the plain-text store: /api/kv/<key>, and, when this instance's admin turned it on, the short address base + <key>.",
+		ReadOnly: true,
+		Enabled: handlers.kvOn,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/store/{key}/delete" , handlers.deleteStoreKV , mcp.Tool{
 		Name: "kv_delete",
 		Title: "Delete a value",

@@ -1210,6 +1210,43 @@
         "destructiveHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
+        "title": "Set the store's short address (admin)"
+      },
+      "description": "Turn the short address on or off and set its slug: API keys of this instance then reach /api/kv/<key> also at /<slug>/<key>, or at /<key> with an empty slug. generate makes a random a-z0-9 slug of that length. Some slugs are refused because the server already answers them (api, docs, admin, ...). /api/kv/<key> keeps working.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Let API keys use the short address.",
+            "type": "boolean"
+          },
+          "generate": {
+            "description": "Make a random slug of this many characters of a-z0-9 (4 to 32) instead of using slug.",
+            "maximum": 32,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slug": {
+            "description": "1-64 characters of a-z, 0-9, - and _. Empty or left out: values sit at the site root. Ignored when generate is given.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "name": "admin_set_kv_address",
+      "route": "POST /api/admin/kv-url",
+      "title": "Set the store's short address (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
         "title": "Replace the default themes (admin)"
       },
       "description": "Replace the theme list everyone without their own list sees, 1 to 40 themes in the Theme schema of the API reference. null puts the built-in themes back.",
@@ -2337,6 +2374,24 @@
       "name": "files_start_upload",
       "route": "POST /api/files",
       "title": "Start uploading a file"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "The store's address"
+      },
+      "description": "Where an API key reaches the plain-text store: /api/kv/<key>, and, when this instance's admin turned it on, the short address base + <key>.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "kv_address",
+      "route": "GET /api/kv-url",
+      "title": "The store's address"
     },
     {
       "adminOnly": false,

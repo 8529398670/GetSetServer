@@ -379,6 +379,14 @@
               </form>
             </div>
           </section>
+          <!-- The owner inside an instance has no two-factor of its own: this
+               says where it is, on the owner's account on the Instances side. -->
+          <section class="card" id="two-factor-seat-panel" hidden>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="two_factor.heading"></h3>
+              <p class="text-body-secondary mb-0" data-i18n="two_factor.seat_note"></p>
+            </div>
+          </section>
 
           <!--
             API keys: the non-browser way in, for every signed-in user. The role
@@ -726,6 +734,45 @@
                 <button id="store-curl-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
               </div>
               <p class="form-text mb-0" data-i18n="store.curl_note"></p>
+            </div>
+          </section>
+
+          <!-- The short address an instance admin can give the curl door:
+               /<slug>/<key>, or /<key> with no slug. See store.js. -->
+          <section class="card" id="store-address-card" data-write data-no-track hidden>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="store.address_heading"></h3>
+              <p class="card-text text-body-secondary" data-i18n="store.address_intro"></p>
+              <form id="store-address-form" class="row g-3" autocomplete="off">
+                <div class="col-12">
+                  <div class="form-check form-switch">
+                    <input id="store-address-enabled" class="form-check-input" type="checkbox" role="switch" />
+                    <label for="store-address-enabled" class="form-check-label" data-i18n="store.address_enabled"></label>
+                  </div>
+                </div>
+                <div class="col-md-6 col-xl-4">
+                  <label for="store-address-slug" class="form-label" data-i18n="store.address_slug_label"></label>
+                  <input id="store-address-slug" class="form-control font-monospace" maxlength="64"
+                         pattern="[a-z0-9][a-z0-9_\-]*" spellcheck="false" autocapitalize="off"
+                         aria-describedby="store-address-slug-help" />
+                  <div id="store-address-slug-help" class="form-text" data-i18n="store.address_slug_hint"></div>
+                </div>
+                <div class="col-6 col-md-3 col-xl-2">
+                  <label for="store-address-length" class="form-label" data-i18n="store.address_length_label"></label>
+                  <input id="store-address-length" class="form-control" type="number" min="4" max="32" value="8" inputmode="numeric" />
+                </div>
+                <div class="col-6 col-md-3 col-xl-2">
+                  <span class="form-label d-block invisible" aria-hidden="true">&nbsp;</span>
+                  <button id="store-address-generate" type="button" class="btn btn-outline-secondary w-100" data-i18n="store.address_generate"></button>
+                </div>
+                <div class="col-12">
+                  <span class="form-text" data-i18n="store.address_preview"></span>
+                  <code id="store-address-preview" class="ms-1 text-break"></code>
+                </div>
+                <div class="col-12">
+                  <button type="submit" class="btn btn-primary" data-i18n="store.address_save"></button>
+                </div>
+              </form>
             </div>
           </section>
         </section>

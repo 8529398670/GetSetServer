@@ -440,6 +440,8 @@ two_factor:
   step_heading: "Enter your code"
   step_body: "This account has two-factor sign-in on. Enter the code from your authenticator app, or a recovery code."
   step_button: "Sign in"
+  # Shown on Account to the owner inside an instance, which has no two-factor of its own.
+  seat_note: "You are in this instance as its owner. Your two-factor sign-in is on your own account: choose Back to Instances, then Account."
 
 admin:
   empty: "No one to show."
@@ -685,21 +687,31 @@ store:
   curl_keys_link: "Make an API key"
   curl_example: |-
     # Set a value (the raw body is the value)
-    curl -H "Authorization: Bearer $KEY" --data-binary 'hello' {url}/api/kv/greeting
+    curl -H "Authorization: Bearer $KEY" --data-binary 'hello' {base}greeting
 
     # Set it from a file
-    curl -H "Authorization: Bearer $KEY" --data-binary @notes.txt {url}/api/kv/notes
+    curl -H "Authorization: Bearer $KEY" --data-binary @notes.txt {base}notes
 
     # Get it back, as plain text
-    curl -H "Authorization: Bearer $KEY" {url}/api/kv/greeting
+    curl -H "Authorization: Bearer $KEY" {base}greeting
 
     # Delete it
-    curl -H "Authorization: Bearer $KEY" -X DELETE {url}/api/kv/greeting
+    curl -H "Authorization: Bearer $KEY" -X DELETE {base}greeting
 
     # List your keys (JSON)
     curl -H "Authorization: Bearer $KEY" {url}/api/store
   curl_note: "Use --data-binary, not -d: -d drops newlines. A key with the viewer role can read but not set."
   copy_button: "Copy"
+  address_heading: "Short address"
+  address_intro: "Let API keys of this instance reach values at a shorter address. /api/kv/<key> keeps working too."
+  address_enabled: "Use a short address"
+  address_slug_label: "Slug"
+  address_slug_hint: "a-z, 0-9, - and _, up to 64 characters. Leave it empty to put values at the site root."
+  address_length_label: "Length"
+  address_generate: "Generate"
+  address_preview: "Values are at"
+  address_save: "Save address"
+  address_saved: "Saved the store address."
 
 # Only offered to non-admin accounts: an admin can never be signed in to
 # through an invite link, so a PIN would protect nothing.

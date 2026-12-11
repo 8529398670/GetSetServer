@@ -1,8 +1,10 @@
 // The Store screen: this account's key-value store.
 //
 // The page uses the JSON routes under /api/store. curl uses /api/kv/{key},
-// which takes and gives the raw text; the last card shows how, with this
-// server's address filled in. Both reach the same values.
+// which takes and gives the raw text; the curl card shows how, with this
+// server's address filled in. Both reach the same values. An instance admin
+// can give the curl door a short address, /<slug>/{key} or /{key} (the last
+// card); the curl card then shows that one.
 const Store = {
   me: null,
   limit: 0,
@@ -16,8 +18,9 @@ const Store = {
     // The store is what this app is for, so it is where a sign-in lands.
     Nav.fallback = "store";
 
-    Dom.text( Dom.get( "store-curl" ) , I18n.get( "store.curl_example" ).split( "{url}" ).join( window.location.origin ) );
     Dom.get( "store-curl-copy" ).addEventListener( "click" , () => Dom.copy( Dom.get( "store-curl" ) ) );
+    this.showCurl( "/api/kv/" );
+    await this.initAddress();
 
     const form = Dom.get( "store-form" );
     Dom.onSubmit( form , this.onSave.bind( this ) );
@@ -28,6 +31,64 @@ const Store = {
     Pager.sortable( "store-table" , () => this.refresh() );
     Pager.search( "store-table" , "store-search" , () => this.refresh() );
     await this.refresh();
+  },
+
+  // The curl examples, with base the path values are reached at.
+  showCurl( base ) {
+    const origin = window.location.origin;
+    Dom.text( Dom.get( "store-curl" ) , I18n.get( "store.curl_example" )
+      .split( "{base}" ).join( origin + base )
+      .split( "{url}" ).join( origin ) );
+  },
+
+  // The short address: everyone sees it in the curl card; an admin edits it.
+  async initAddress() {
+    let address;
+    try {
+      address = await Api.storeAddress();
+    } catch ( error ) {
+      return;
+    }
+    this.showCurl( address.base );
+    if ( !App.inInstanceAdmin() ) return;
+    Dom.show( Dom.get( "store-address-card" ) , true );
+    this.fillAddress( address );
+    Dom.get( "store-address-enabled" ).addEventListener( "change" , () => this.showAddressPreview() );
+    Dom.get( "store-address-slug" ).addEventListener( "input" , () => this.showAddressPreview() );
+    Dom.get( "store-address-generate" ).addEventListener( "click" , () => this.saveAddress( true ) );
+    Dom.onSubmit( Dom.get( "store-address-form" ) , ( event ) => { event.preventDefault(); this.saveAddress( false ); } );
+  },
+
+  fillAddress( address ) {
+    Dom.get( "store-address-enabled" ).checked = address.enabled;
+    Dom.get( "store-address-slug" ).value = address.slug;
+    this.showAddressPreview();
+  },
+
+  showAddressPreview() {
+    const enabled = Dom.get( "store-address-enabled" ).checked;
+    const slug = Dom.get( "store-address-slug" ).value.trim();
+    const base = !enabled ? "/api/kv/" : ( slug === "" ? "/" : "/" + slug + "/" );
+    Dom.text( Dom.get( "store-address-preview" ) , window.location.origin + base + "<key>" );
+  },
+
+  // generate: ask the server for a random slug of the chosen length.
+  async saveAddress( generate ) {
+    const body = { enabled: Dom.get( "store-address-enabled" ).checked };
+    if ( generate ) {
+      body.enabled = true;
+      body.generate = Number( Dom.get( "store-address-length" ).value ) || 8;
+    } else {
+      body.slug = Dom.get( "store-address-slug" ).value.trim();
+    }
+    try {
+      const saved = await Api.setStoreAddress( body );
+      this.fillAddress( saved );
+      this.showCurl( saved.base );
+      Dom.toast( I18n.get( "store.address_saved" ) , "ok" );
+    } catch ( error ) {
+      App.showError( error.message );
+    }
   },
 
   bytes( text ) {

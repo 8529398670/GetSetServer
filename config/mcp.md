@@ -39,6 +39,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`admin_revoke_user_session`](#admin_revoke_user_session) | [`POST /api/admin/users/{user_id}/sessions/{session_id}/revoke`](api.md#post-apiadminusersuser_idsessionssession_idrevoke) | admin keys | Sign out one of an account's devices (admin) |
 | [`admin_revoke_user_session_bulk`](#admin_revoke_user_session_bulk) | [`POST /api/bulk/admin/users/sessions/revoke`](api.md#post-apibulkadminuserssessionsrevoke) | admin keys | Sign out one of an account's devices, for many at once (admin) |
 | [`admin_set_invite_link_limits`](#admin_set_invite_link_limits) | [`POST /api/admin/invite-links/{link_id}/limits`](api.md#post-apiadmininvite-linkslink_idlimits) | admin keys | Change an invite link's places and expiry (admin) |
+| [`admin_set_kv_address`](#admin_set_kv_address) | [`POST /api/admin/kv-url`](api.md#post-apiadminkv-url) | admin keys | Set the store's short address (admin) |
 | [`admin_set_theme_defaults`](#admin_set_theme_defaults) | [`POST /api/admin/theme-defaults`](api.md#post-apiadmintheme-defaults) | admin keys | Replace the default themes (admin) |
 | [`admin_set_user_disabled`](#admin_set_user_disabled) | [`POST /api/admin/users/{user_id}/disabled`](api.md#post-apiadminusersuser_iddisabled) | admin keys | Disable or enable a user (admin) |
 | [`admin_set_user_disabled_bulk`](#admin_set_user_disabled_bulk) | [`POST /api/bulk/admin/users/disabled`](api.md#post-apibulkadminusersdisabled) | admin keys | Disable or enable a user, for many at once (admin) |
@@ -61,6 +62,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`files_restore`](#files_restore) | [`POST /api/files/{file_id}/restore`](api.md#post-apifilesfile_idrestore) | any key | Restore a deleted file |
 | [`files_restore_bulk`](#files_restore_bulk) | [`POST /api/bulk/files/restore`](api.md#post-apibulkfilesrestore) | any key | Restore a deleted file, for many at once |
 | [`files_start_upload`](#files_start_upload) | [`POST /api/files`](api.md#post-apifiles) | any key | Start uploading a file |
+| [`kv_address`](#kv_address) | [`GET /api/kv-url`](api.md#get-apikv-url) | any key | The store's address |
 | [`kv_delete`](#kv_delete) | [`POST /api/store/{key}/delete`](api.md#post-apistorekeydelete) | any key | Delete a value |
 | [`kv_delete_bulk`](#kv_delete_bulk) | [`POST /api/bulk/store/delete`](api.md#post-apibulkstoredelete) | any key | Delete a value, for many at once |
 | [`kv_get`](#kv_get) | [`GET /api/store/{key}`](api.md#get-apistorekey) | any key | Get a value |
@@ -561,6 +563,24 @@ Set how many people the link may take in (never fewer than have joined) and, whe
 | `link_id` | string | yes |  | The link's id, from GET /api/admin/invite-links (admin_list_invite_links over MCP). |
 | `max_uses` | integer | yes | 1 to 1000 | Not fewer than have joined. |
 
+## admin_set_kv_address
+
+Turn the short address on or off and set its slug: API keys of this instance then reach /api/kv/<key> also at /<slug>/<key>, or at /<key> with an empty slug. generate makes a random a-z0-9 slug of that length. Some slugs are refused because the server already answers them (api, docs, admin, ...). /api/kv/<key> keeps working.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/admin/kv-url`](api.md#post-apiadminkv-url) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `enabled` | boolean | yes |  | Let API keys use the short address. |
+| `generate` | integer | no | 0 to 32 | Make a random slug of this many characters of a-z0-9 (4 to 32) instead of using slug. |
+| `slug` | string | no | at most 64 characters | 1-64 characters of a-z, 0-9, - and _. Empty or left out: values sit at the site root. Ignored when generate is given. |
+
 ## admin_set_theme_defaults
 
 Replace the theme list everyone without their own list sees, 1 to 40 themes in the Theme schema of the API reference. null puts the built-in themes back.
@@ -988,6 +1008,21 @@ Reserve room for a file and get where to send it. The bytes do not go through MC
 | `name` | string | yes |  |  |
 | `size` | integer | yes | at least 0 |  |
 | `type` | string | no |  | Shown in the list. Downloads are always application/octet-stream. |
+
+## kv_address
+
+Where an API key reaches the plain-text store: /api/kv/<key>, and, when this instance's admin turned it on, the short address base + <key>.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/kv-url`](api.md#get-apikv-url) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
 
 ## kv_delete
 

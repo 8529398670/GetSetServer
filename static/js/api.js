@@ -279,6 +279,9 @@ const Api = {
   storeGet( key )              { return this.request( "/api/store/" + encodeURIComponent( key ) ); },
   storeSet( key , value )      { return this.post( "/api/store/" + encodeURIComponent( key ) , { value: value } ); },
   storeDelete( key )           { return this.post( "/api/store/" + encodeURIComponent( key ) + "/delete" ); },
+  // Where API keys reach the curl door, and the admin's short address for it.
+  storeAddress()               { return this.request( "/api/kv-url" ); },
+  setStoreAddress( body )      { return this.post( "/api/admin/kv-url" , body ); },
   storeRestore( key )          { return this.post( "/api/store/" + encodeURIComponent( key ) + "/restore" ); },
 
   // Files. A piece's body is the file's own bytes, so unlike every other POST
