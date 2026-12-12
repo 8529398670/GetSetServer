@@ -23,6 +23,13 @@ const (
 	EventUserCreated       = "user.created"
 	EventUserDisabled      = "user.disabled"
 	EventUserDeleted       = "user.deleted"
+	// EventUserDataCopied is POST /api/admin/users/{user_id}/copy-from
+	// (user_data.go), never on a dry run.
+	EventUserDataCopied    = "user.data_copied"
+	// EventMirrorCreated and EventMirrorDeleted are the mirror routes
+	// (routes/mirrors.go). A sync sends nothing: it runs every 30 seconds.
+	EventMirrorCreated     = "mirror.created"
+	EventMirrorDeleted     = "mirror.deleted"
 	EventAPIKeyCreated     = "api_key.created"
 	EventAPIKeyRevoked     = "api_key.revoked"
 	EventInviteLinkCreated = "invite_link.created"
@@ -40,7 +47,8 @@ const (
 )
 
 var WebhookEvents = []string{
-	EventUserCreated , EventUserDisabled , EventUserDeleted ,
+	EventUserCreated , EventUserDisabled , EventUserDeleted , EventUserDataCopied ,
+	EventMirrorCreated , EventMirrorDeleted ,
 	EventAPIKeyCreated , EventAPIKeyRevoked ,
 	EventInviteLinkCreated , EventInviteLinkRevoked ,
 	EventJobFailed ,

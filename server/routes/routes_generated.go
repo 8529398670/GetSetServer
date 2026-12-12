@@ -120,6 +120,26 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Feature: "two_factor",
 		Errors: []int{ 400 , 401 , 403 , 404 , 409 },
 	} , handlers.startTwoFactor , handlers.featureGuards()[ "two_factor" ] , handlers.Guard.RequireLogin , handlers.Guard.RequireSession )
+	apidoc.Mount( app , "GET" , "/api/account/view-links" , apidoc.Op{
+		Summary: "Your view links",
+		Tag: "Account",
+		Access: apidoc.SessionOnly,
+		Errors: []int{ 401 , 403 },
+	} , handlers.listMyViewLinks , handlers.Guard.RequireLogin , handlers.Guard.RequireSession )
+	apidoc.Mount( app , "POST" , "/api/account/view-links" , apidoc.Op{
+		Summary: "Make a view link to your account",
+		Description: "A link that shows your account to whoever opens it, read-only, with no sign-in. It lasts 7 days and any number of visits unless you say otherwise. The path is shown only now.",
+		Tag: "Account",
+		Access: apidoc.SessionOnly,
+		Errors: []int{ 400 , 401 , 403 },
+	} , handlers.createMyViewLink , handlers.Guard.RequireLogin , handlers.Guard.RequireSession )
+	apidoc.Mount( app , "POST" , "/api/account/view-links/{link_id}/revoke" , apidoc.Op{
+		Summary: "Stop one of your view links",
+		Description: "The link stops working, and every view it has open ends.",
+		Tag: "Account",
+		Access: apidoc.SessionOnly,
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.revokeMyViewLink , handlers.Guard.RequireLogin , handlers.Guard.RequireSession )
 	apidoc.Mount( app , "GET" , "/api/admin/files" , apidoc.Op{
 		Summary: "List everyone's files",
 		Description: "Every account's files, a page at a time, with whose each one is (user_id, user_name). next is the offset of the following page, or null on the last one.",
@@ -294,6 +314,34 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Feature: "kv",
 		Errors: []int{ 400 , 401 , 403 , 404 },
 	} , handlers.setKVURL , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "GET" , "/api/admin/mirrors" , apidoc.Op{
+		Summary: "Mirrors between accounts",
+		Description: "Every mirror, or with user_id only those that account is on, with each one's last sync, its report and any error.",
+		Tag: "Admin",
+		Role: apidoc.Admin,
+		Errors: []int{ 400 , 401 , 403 },
+	} , handlers.listMirrors , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "POST" , "/api/admin/mirrors" , apidoc.Op{
+		Summary: "Mirror one account's data into another",
+		Description: "Copies what from_user_id makes in the app to to_user_id, and keeps the copies current: new records, changes and deletes follow within about a minute. two_way mirrors to_user_id's back as well; when a record changed on both sides, the later change wins. Records that arrived through a mirror are never mirrored onward. The parts are copy-from's (themes and shortcuts are not mirrored); the refusals are copy-from's, plus 409 when the two accounts already have a mirror. The first sync runs now, and the reply carries its report.",
+		Tag: "Admin",
+		Role: apidoc.Admin,
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 },
+	} , handlers.createMirror , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "POST" , "/api/admin/mirrors/{mirror_id}/delete" , apidoc.Op{
+		Summary: "End a mirror",
+		Description: "The mirror stops. Its copies stay, as ordinary records of the account they are in, unless remove_copies is true.",
+		Tag: "Admin",
+		Role: apidoc.Admin,
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.deleteMirror , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "POST" , "/api/admin/mirrors/{mirror_id}/sync" , apidoc.Op{
+		Summary: "Bring a mirror up to date now",
+		Description: "Runs the mirror's sync now and answers with it; the sync also runs on its own every 30 seconds or so.",
+		Tag: "Admin",
+		Role: apidoc.Admin,
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 },
+	} , handlers.syncMirror , handlers.Guard.RequireAdmin )
 	apidoc.Mount( app , "GET" , "/api/admin/storage" , apidoc.Op{
 		Summary: "Storage for everyone",
 		Description: "How many bytes everyone's files use together, and this instance's storage limit (0 for none).",
@@ -340,6 +388,13 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Role: apidoc.Admin,
 		Errors: []int{ 400 , 401 , 403 , 404 },
 	} , handlers.cancelLoginLink , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "POST" , "/api/admin/users/{user_id}/copy-from" , apidoc.Op{
+		Summary: "Copy another account's data into this one",
+		Description: "Copies what from_user_id made in the app (its themes and shortcuts, its files, and the app's own records) to user_id, as new records, in one step: all of it or none. Sessions, API keys, login and invite links, webhooks, the password, the PIN and two-factor are never copied. Themes and shortcuts are copied only to an account with none of its own. 409 when either account is the owner, an owner seat or a service account; the owner rule applies to both accounts. dry_run says what would be copied and writes nothing.",
+		Tag: "Admin",
+		Role: apidoc.Admin,
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 },
+	} , handlers.copyUserData , handlers.Guard.RequireAdmin )
 	apidoc.Mount( app , "POST" , "/api/admin/users/{user_id}/delete" , apidoc.Op{
 		Summary: "Delete an account",
 		Description: "Remove an account for good, with its sessions, login link and API keys.",
@@ -439,6 +494,27 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Feature: "appearance",
 		Errors: []int{ 400 , 401 , 403 , 404 },
 	} , handlers.setUserTheme , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "GET" , "/api/admin/users/{user_id}/view-links" , apidoc.Op{
+		Summary: "An account's view links",
+		Description: "The account's view links, newest first, with what each allows and whether it still opens the account. Revoked and expired ones stay listed for 30 days.",
+		Tag: "Admin",
+		Role: apidoc.Admin,
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.listUserViewLinks , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "POST" , "/api/admin/users/{user_id}/view-links" , apidoc.Op{
+		Summary: "Make a view link to an account",
+		Description: "A link that shows the account to whoever opens it, read-only, with no sign-in: what the person sees, minus their sign-in settings. It lasts 7 days and any number of visits unless you say otherwise. The owner rule applies; an owner seat and a service account have none. The path is shown only now.",
+		Tag: "Admin",
+		Role: apidoc.Admin,
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 },
+	} , handlers.createUserViewLink , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "POST" , "/api/admin/users/{user_id}/view-links/{link_id}/revoke" , apidoc.Op{
+		Summary: "Stop an account's view link",
+		Description: "The link stops working, and every view it has open ends. The owner rule applies.",
+		Tag: "Admin",
+		Role: apidoc.Admin,
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.revokeUserViewLink , handlers.Guard.RequireAdmin )
 	apidoc.MountStream( app , "GET" , "/api/api.json" , apidoc.Op{
 		Summary: "This document",
 		Tag: "Monitoring",
@@ -589,6 +665,13 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		BulkOf: "POST /api/store/{key}/restore",
 		Errors: []int{ 400 , 401 , 403 , 404 },
 	} , handlers.restoreKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
+	apidoc.MountStream( app , "GET" , "/api/changes" , apidoc.Op{
+		Summary: "Hear when what a page shows has changed",
+		Tag: "Account",
+		Access: apidoc.SessionOnly,
+		ReplyType: "text/event-stream",
+		Errors: []int{ 400 , 401 , 403 },
+	} , handlers.streamChanges , handlers.Guard.RequireLogin , handlers.Guard.RequireSession )
 	apidoc.Mount( app , "GET" , "/api/files" , apidoc.Op{
 		Summary: "List your files",
 		Description: "Your uploaded files, a page at a time: id, name, type, size, state (always ready: a file still uploading is not listed) and when. next is the offset of the following page, or null on the last one.",
@@ -1314,6 +1397,13 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Tag: "Account",
 		Errors: []int{ 400 , 401 },
 	} , handlers.listTeam , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/view" , apidoc.Op{
+		Summary: "Open a view link",
+		Description: "Opens the account a view link shows, read-only, in this browser. Any session the browser held ends first. A view never asks for a two-factor code: it can change nothing.",
+		Tag: "Sign-in",
+		Access: apidoc.Public,
+		Errors: []int{ 400 , 403 },
+	} , handlers.redeemViewLink , sameOrigin( loginElsewhere ) )
 	apidoc.MountStream( app , "DELETE" , "/mcp" , apidoc.Op{
 		Summary: "Refused: this server keeps no sessions",
 		Tag: "Monitoring",
@@ -1369,6 +1459,12 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Destructive: true,
 		AdminOnly: true,
 	} ) )
+	server.Register( mcp.ForRoute( "POST /api/admin/users/{user_id}/copy-from" , handlers.copyUserData , mcp.Tool{
+		Name: "admin_copy_user_data",
+		Title: "Copy another account's data into this one (admin)",
+		Description: "Copies what from_user_id made in the app (its themes and shortcuts, its files, and the app's own records) to user_id, as new records, in one step: all of it or none. Sessions, API keys, login and invite links, webhooks, the password, the PIN and two-factor are never copied. Themes and shortcuts are copied only to an account with none of its own. 409 when either account is the owner, an owner seat or a service account; the owner rule applies to both accounts. dry_run says what would be copied and writes nothing.",
+		AdminOnly: true,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/admin/invite-links" , handlers.createInviteLink , mcp.Tool{
 		Name: "admin_create_invite_link",
 		Title: "Create an invite link (admin)",
@@ -1376,12 +1472,24 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		AdminOnly: true,
 		Enabled: handlers.inviteLinksOn,
 	} , withJoinURL ) )
+	server.Register( mcp.ForRoute( "POST /api/admin/mirrors" , handlers.createMirror , mcp.Tool{
+		Name: "admin_create_mirror",
+		Title: "Mirror one account's data into another (admin)",
+		Description: "Copies what from_user_id makes in the app to to_user_id, and keeps the copies current: new records, changes and deletes follow within about a minute. two_way mirrors to_user_id's back as well; when a record changed on both sides, the later change wins. Records that arrived through a mirror are never mirrored onward. The parts are copy-from's (themes and shortcuts are not mirrored); the refusals are copy-from's, plus 409 when the two accounts already have a mirror. The first sync runs now, and the reply carries its report.",
+		AdminOnly: true,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/admin/users" , handlers.createUser , mcp.Tool{
 		Name: "admin_create_user",
 		Title: "Create an account (admin)",
 		Description: "Make a new account and its first login link, to hand to the person. role is admin, user or viewer (reads only). account_expires_at, when given, is when the account stops working. Answers with user_id and the link. Answers with login_url (open it to sign in; it works once unless max_uses says otherwise), expires_at and max_uses. Any older link the account could still use stops working; its signed-in devices stay signed in. Revoking or deleting this API key voids the link while it is unused, and signs out every device it signed in.",
 		AdminOnly: true,
 	} , withLoginLinkURL ) )
+	server.Register( mcp.ForRoute( "POST /api/admin/users/{user_id}/view-links" , handlers.createUserViewLink , mcp.Tool{
+		Name: "admin_create_view_link",
+		Title: "Make a view link to an account (admin)",
+		Description: "A link that shows the account to whoever opens it, read-only, with no sign-in: what the person sees, minus their sign-in settings. It lasts 7 days and any number of visits unless you say otherwise. The owner rule applies; an owner seat and a service account have none. The path is shown only now.",
+		AdminOnly: true,
+	} , withViewURL ) )
 	server.Register( mcp.ForRoute( "POST /api/admin/invite-links/{link_id}/delete" , handlers.deleteInviteLink , mcp.Tool{
 		Name: "admin_delete_invite_link",
 		Title: "Delete an invite link (admin)",
@@ -1398,6 +1506,13 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		AdminOnly: true,
 		Enabled: handlers.inviteLinksOn,
 	} ) )
+	server.Register( mcp.ForRoute( "POST /api/admin/mirrors/{mirror_id}/delete" , handlers.deleteMirror , mcp.Tool{
+		Name: "admin_delete_mirror",
+		Title: "End a mirror (admin)",
+		Description: "The mirror stops. Its copies stay, as ordinary records of the account they are in, unless remove_copies is true.",
+		Destructive: true,
+		AdminOnly: true,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/admin/users/{user_id}/delete" , handlers.deleteUser , mcp.Tool{
 		Name: "admin_delete_user",
 		Title: "Delete an account (admin)",
@@ -1435,6 +1550,12 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		AdminOnly: true,
 		Enabled: handlers.inviteLinksOn,
 	} , nil ) )
+	server.Register( mcp.ForRoute( "GET /api/admin/mirrors" , handlers.listMirrors , mcp.Tool{
+		Name: "admin_list_mirrors",
+		Title: "Mirrors between accounts (admin)",
+		Description: "Every mirror, or with user_id only those that account is on, with each one's last sync, its report and any error.",
+		AdminOnly: true,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "GET /api/admin/users/{user_id}/sessions" , handlers.listUserSessions , mcp.Tool{
 		Name: "admin_list_user_sessions",
 		Title: "An account's signed-in devices (admin)",
@@ -1447,6 +1568,12 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Title: "List users (admin)",
 		Description: "Accounts, a page at a time, including disabled ones, with each one's role and which is the owner. next is the offset of the following page, or null on the last one.",
 		ReadOnly: true,
+		AdminOnly: true,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "GET /api/admin/users/{user_id}/view-links" , handlers.listUserViewLinks , mcp.Tool{
+		Name: "admin_list_view_links",
+		Title: "An account's view links (admin)",
+		Description: "The account's view links, newest first, with what each allows and whether it still opens the account. Revoked and expired ones stay listed for 30 days.",
 		AdminOnly: true,
 	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/admin/users/{user_id}/reissue-login" , handlers.reissueLogin , mcp.Tool{
@@ -1542,6 +1669,13 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Destructive: true,
 		AdminOnly: true,
 	} ) )
+	server.Register( mcp.ForRoute( "POST /api/admin/users/{user_id}/view-links/{link_id}/revoke" , handlers.revokeUserViewLink , mcp.Tool{
+		Name: "admin_revoke_view_link",
+		Title: "Stop an account's view link (admin)",
+		Description: "The link stops working, and every view it has open ends. The owner rule applies.",
+		Destructive: true,
+		AdminOnly: true,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/admin/invite-links/{link_id}/limits" , handlers.setInviteLinkLimits , mcp.Tool{
 		Name: "admin_set_invite_link_limits",
 		Title: "Change an invite link's places and expiry (admin)",
@@ -1620,6 +1754,12 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		AdminOnly: true,
 		Enabled: handlers.inviteLinksOn,
 	} ) )
+	server.Register( mcp.ForRoute( "POST /api/admin/mirrors/{mirror_id}/sync" , handlers.syncMirror , mcp.Tool{
+		Name: "admin_sync_mirror",
+		Title: "Bring a mirror up to date now (admin)",
+		Description: "Runs the mirror's sync now and answers with it; the sync also runs on its own every 30 seconds or so.",
+		AdminOnly: true,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/account/login-link/cancel" , handlers.cancelMyLoginLink , mcp.Tool{
 		Name: "cancel_my_login_link",
 		Title: "Stop your own login link working",

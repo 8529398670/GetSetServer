@@ -64,6 +64,7 @@ func revokeAllCredentials( store *db.Store , user_id uint64 , allow_owner bool ,
 		if tx_err = mayActOnTx( tx , actor_id , user ); tx_err != nil { return }
 		if revoked.Sessions , tx_err = destroySessionsForUser( tx , user_id ); tx_err != nil { return }
 		if revoked.LoginLinks , tx_err = deletePendingLoginTokens( tx , user_id ); tx_err != nil { return }
+		if _ , tx_err = revokeViewLinksForUserTx( tx , user_id ); tx_err != nil { return }
 		if tx_err = deleteChallengesForUser( tx , user_id ); tx_err != nil { return }
 		if user.HasPassword() { revoked.Passwords = 1 }
 		user.PasswordHash = ""
@@ -131,6 +132,8 @@ func DeleteUser( store *db.Store , user_id uint64 , actor_id uint64 ) ( removed 
 
 		if removed.Sessions , tx_err = destroySessionsForUser( tx , user_id ); tx_err != nil { return }
 		if removed.LoginLinks , tx_err = deleteLoginTokensForUser( tx , user_id ); tx_err != nil { return }
+		if tx_err = deleteViewLinksForUserTx( tx , user_id ); tx_err != nil { return }
+		if tx_err = deleteMirrorsForUserTx( tx , user_id ); tx_err != nil { return }
 		if tx_err = deleteChallengesForUser( tx , user_id ); tx_err != nil { return }
 		if tx_err = deleteKVForUserTx( tx , user_id ); tx_err != nil { return }
 		if target.HasPassword() { removed.Passwords = 1 }

@@ -1,8 +1,10 @@
 package models
 
 import (
+	json "encoding/json"
 	errors "errors"
 	regexp "regexp"
+	strconv "strconv"
 	strings "strings"
 	time "time"
 	utf8 "unicode/utf8"
@@ -204,5 +206,124 @@ func PurgeDeletedKV( store *db.Store ) ( removed int , err error ) {
 // deleteKVForUserTx is DeleteUser's: an account's values go with it.
 func deleteKVForUserTx( tx *db.Tx , user_id uint64 ) ( err error ) {
 	_ , err = tx.DeletePrefix( db.BucketKV , kvPrefix( user_id ) )
+	return
+}
+
+// The store's values are one person's, so a copy (user_data.go) and a mirror
+// (mirror.go) take them along as the part "store". A value's identity is its
+// key inside the account, not a sequence id, so the part is the app's own
+// rather than RegisterUserDataRecords: a copy is stored under
+// <target user id><key>, where GetKV finds it. A key the target already has
+// is a clash; "merge" is "suffix" here, as a value has no items to merge.
+// The kv.max_keys_per_account limit applies to writes through the API, not
+// to a copy or a mirror.
+func init() {
+	RegisterUserData( UserData{ Name: "store" , Copy: copyKV , Mirror: kvMirror{} } )
+}
+
+// kvCopyKey is key with ".from-<name>" added, still a valid key: the clash
+// suffix of user_data.go has spaces and brackets, which a key may not. It is
+// cut to fit 200 characters and numbered ("-2") while taken says it is in use.
+func kvCopyKey( key string , from string , taken func( string ) bool ) ( result string ) {
+	slug := []rune{}
+	for _ , char := range from {
+		switch {
+		case char < 128 && kvKeyRule.MatchString( string( char ) ):
+			slug = append( slug , char )
+		case len( slug ) > 0 && slug[ len( slug ) - 1 ] != '-':
+			slug = append( slug , '-' )
+		}
+	}
+	name := strings.Trim( string( slug ) , "-" )
+	if name == "" { name = "copy" }
+	for number := 1 ; ; number++ {
+		suffix := ".from-" + name
+		if number > 1 { suffix += "-" + strconv.Itoa( number ) }
+		if len( suffix ) > 100 { suffix = suffix[ len( suffix ) - 100: ] }
+		base := key
+		if len( base ) + len( suffix ) > 200 { base = base[ :200 - len( suffix ) ] }
+		result = base + suffix
+		if taken( result ) == false { return }
+	}
+}
+
+// copyKV copies from's live values to to, each under the same key, or under
+// kvCopyKey's when to already has that key live.
+func copyKV( tx *db.Tx , from *User , to *User , ids *IDMap , options CopyOptions ) ( report PartReport , err error ) {
+	theirs := []*KV{}
+	err = tx.ForEachPrefix( db.BucketKV , kvPrefix( from.ID ) , func() any { return &KV{} } , func( _ []byte , item any ) bool {
+		if found := item.( *KV ); found.Deleted() == false { theirs = append( theirs , found ) }
+		return true
+	} )
+	if err != nil { return }
+	taken := map[ string ]bool{}
+	err = tx.ForEachPrefix( db.BucketKV , kvPrefix( to.ID ) , func() any { return &KV{} } , func( _ []byte , item any ) bool {
+		if found := item.( *KV ); found.Deleted() == false { taken[ found.Key ] = true }
+		return true
+	} )
+	if err != nil { return }
+	for _ , value := range theirs {
+		key := value.Key
+		if taken[ key ] {
+			report.Clash( key )
+			if options.OnNameClash == ClashSkip {
+				report.Skipped++
+				continue
+			}
+			key = kvCopyKey( key , options.FromName , func( candidate string ) bool { return taken[ candidate ] } )
+		}
+		taken[ key ] = true
+		made := *value
+		made.UserID , made.Key = to.ID , key
+		if err = tx.Put( db.BucketKV , kvRecordKey( to.ID , key ) , &made ); err != nil { return }
+		ids.Set( "store" , value.Key , key )
+		report.Copied++
+	}
+	return
+}
+
+// kvMirror keeps values in step between two accounts. A record's mirror id
+// is its key; the engine compares the value and its times, not the key.
+type kvMirror struct{}
+
+func ( kvMirror ) MirrorFields() ( fields MirrorFields ) {
+	fields = MirrorFields{ UserField: "user_id" , NameField: "key" ,
+		Rename: func( name string , from string , taken func( string ) bool ) string { return kvCopyKey( name , from , taken ) } }
+	return
+}
+
+func ( kvMirror ) MirrorList( tx *db.Tx , user *User ) ( records map[ string ]MirrorRecord , err error ) {
+	records = map[ string ]MirrorRecord{}
+	err = tx.ForEachPrefix( db.BucketKV , kvPrefix( user.ID ) , func() any { return &MirrorRecord{} } , func( _ []byte , item any ) bool {
+		record := *item.( *MirrorRecord )
+		key := ""
+		json.Unmarshal( record[ "key" ] , &key )
+		if key != "" { records[ key ] = record }
+		return true
+	} )
+	return
+}
+
+// MirrorWrite stores record under its key (a new value) or over the value id
+// (a copy kept in step), as user's.
+func ( kvMirror ) MirrorWrite( tx *db.Tx , user *User , id string , record MirrorRecord , sync *MirrorSync ) ( new_id string , stored MirrorRecord , err error ) {
+	new_id = id
+	if new_id == "" { json.Unmarshal( record[ "key" ] , &new_id ) }
+	if ValidKVKey( new_id ) == false {
+		err = ErrMirrorSkip
+		return
+	}
+	stored = cloneRecord( record )
+	stored[ "key" ] , _ = json.Marshal( new_id )
+	stored[ "user_id" ] , _ = json.Marshal( user.ID )
+	err = tx.Put( db.BucketKV , kvRecordKey( user.ID , new_id ) , stored )
+	return
+}
+
+func ( kvMirror ) MirrorDelete( tx *db.Tx , user *User , record MirrorRecord , sync *MirrorSync ) ( err error ) {
+	key := ""
+	json.Unmarshal( record[ "key" ] , &key )
+	if key == "" { return }
+	err = tx.Delete( db.BucketKV , kvRecordKey( user.ID , key ) )
 	return
 }

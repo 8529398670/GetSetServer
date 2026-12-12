@@ -27,6 +27,13 @@ func withLoginLinkURL[ In any , Out any ]( call *mcp.Call , in *In , serve func(
 	return
 }
 
+// withViewURL is withLoginLinkURL for a view link: view_url beside
+// view_path.
+func withViewURL[ In any , Out any ]( call *mcp.Call , in *In , serve func( fiber.Ctx , *In ) ( *Out , error ) ) ( result any , err error ) {
+	result , err = withFullURL( call , in , serve , "view_path" , "view_url" )
+	return
+}
+
 // withJoinURL is withLoginLinkURL for an invite link: join_url beside
 // join_path.
 func withJoinURL[ In any , Out any ]( call *mcp.Call , in *In , serve func( fiber.Ctx , *In ) ( *Out , error ) ) ( result any , err error ) {
