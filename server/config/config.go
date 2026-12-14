@@ -122,6 +122,7 @@ type File struct {
 	Webhooks WebhooksSection `yaml:"webhooks"`
 	Files    FilesSection    `yaml:"files"`
 	KV       KVSection       `yaml:"kv"`
+	Transfer TransferSection `yaml:"transfer"`
 	Docker DockerSection `yaml:"docker"`
 	Build  BuildSection  `yaml:"build"`
 }
@@ -172,6 +173,7 @@ type AuthSection struct {
 	MultiUseLoginTokenTTLSeconds int `yaml:"multi_use_login_token_ttl_seconds"`
 	APIKeys              bool `yaml:"api_keys"`
 	APIKeyTTLSeconds     int  `yaml:"api_key_ttl_seconds"`
+	Portal               bool `yaml:"portal"`
 	Passwords            bool `yaml:"passwords"`
 	TwoFactor            bool `yaml:"two_factor"`
 	InviteLinks          bool `yaml:"invite_links"`
@@ -228,6 +230,10 @@ type KVSection struct {
 	Enabled           bool `yaml:"enabled"`
 	MaxValueBytes     int  `yaml:"max_value_bytes"`
 	MaxKeysPerAccount int  `yaml:"max_keys_per_account"`
+}
+
+type TransferSection struct {
+	MaxBytes int64 `yaml:"max_bytes"`
 }
 
 type DockerSection struct {
@@ -361,6 +367,10 @@ type Config struct {
 	// Turning it off stops existing keys from authenticating too -- the rows
 	// stay, so switching it back on restores them.
 	APIKeysEnabled bool
+	// PortalEnabled is auth.portal as written: whether ProjectPortal's service
+	// accounts, their keys and the portal's routes are believed. Read PortalOn,
+	// which is also off while APIKeysEnabled is.
+	PortalEnabled bool
 	// PasswordsEnabled decides whether a password is believed at all, and
 	// whether an account can set one. Off keeps the hashes, so switching it
 	// back on restores them.
@@ -445,6 +455,9 @@ type Config struct {
 	Files FilesConfig
 	// KV is the key-value store's switch and limits; see models/kv.go.
 	KV KVConfig
+	// Transfer is how large an account transfer bundle may be; see
+	// models/transfer.go.
+	Transfer TransferConfig
 
 	// file and raw are what this was built from, for NewHolder.
 	file *File
@@ -459,6 +472,13 @@ type Config struct {
 func ( cfg *Config ) SessionCookieName() ( name string ) {
 	name = cfg.CookieName
 	if cfg.SecureCookies { name = "__Host-" + name }
+	return
+}
+
+// PortalOn is whether ProjectPortal is let in: auth.portal, and auth.api_keys,
+// since the portal reaches the app only through a key.
+func ( cfg *Config ) PortalOn() ( result bool ) {
+	result = cfg.APIKeysEnabled && cfg.PortalEnabled
 	return
 }
 
@@ -502,6 +522,13 @@ type KVConfig struct {
 	Enabled           bool
 	MaxValueBytes     int
 	MaxKeysPerAccount int
+}
+
+// TransferConfig is config.yaml's transfer section, resolved.
+type TransferConfig struct {
+	// MaxBytes is the most an import reads of a bundle, both as sent and
+	// as unpacked.
+	MaxBytes int64
 }
 
 // WebhooksConfig is config.yaml's webhooks section, resolved.
@@ -837,6 +864,7 @@ func ( file *File ) Validate() ( err error ) {
 	check( file.KV.MaxValueBytes <= server.BodyLimitBytes - 4096 , "kv.max_value_bytes must be at least 4096 bytes under server.body_limit_bytes (%d), so a set of the largest value still fits in one request" , server.BodyLimitBytes )
 	check( file.KV.MaxKeysPerAccount > 0 , "kv.max_keys_per_account must be positive" )
 	check( file.Files.Enabled == false || server.BodyLimitBytes >= FileChunkBytes , "server.body_limit_bytes must be at least %d while files.enabled is on: that is the size of one piece of an upload" , FileChunkBytes )
+	check( file.Transfer.MaxBytes > 0 , "transfer.max_bytes must be positive" )
 	instances := file.Instances
 	check( instances.PurgeAfterDays >= 1 , "instances.purge_after_days must be at least 1, got %d" , instances.PurgeAfterDays )
 	check( instances.MaxOpen >= 1 , "instances.max_open must be at least 1, got %d" , instances.MaxOpen )
@@ -1231,6 +1259,7 @@ func build( file *File , path string , paths Paths , secret_key string ) ( cfg *
 		MultiUseLoginTokenTTL: seconds( file.Auth.MultiUseLoginTokenTTLSeconds ),
 
 		APIKeysEnabled: file.Auth.APIKeys,
+		PortalEnabled: file.Auth.Portal,
 		PasswordsEnabled: file.Auth.Passwords,
 		TwoFactorEnabled: file.Auth.TwoFactor,
 		InviteLinksEnabled: file.Auth.InviteLinks,
@@ -1290,6 +1319,7 @@ func build( file *File , path string , paths Paths , secret_key string ) ( cfg *
 			Dir:               filepath.Join( paths.AppDir , StorageDirName , FilesDirName ),
 			UploadsDir:        filepath.Join( paths.AppDir , UploadsDirName ),
 		},
+		Transfer: TransferConfig{ MaxBytes: file.Transfer.MaxBytes },
 		Instances: InstancesConfig{
 			OwnerTwoFactorRequired:   file.Instances.OwnerTwoFactorRequired,
 			PurgeAfter:               time.Duration( file.Instances.PurgeAfterDays ) * 24 * time.Hour,

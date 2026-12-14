@@ -314,6 +314,13 @@ func run() ( err error ) {
 		// framework and version is running -- free reconnaissance otherwise.
 		ServerHeader: "",
 		BodyLimit:    cfg.BodyLimit,
+		// Bodies are streamed so the import of an account transfer bundle
+		// can read one past the body limit as it arrives (spec AUTH-83).
+		// Every other route is held to the limit by middleware.BodyLimit,
+		// and multipart forms, which nothing here takes, are never parsed
+		// ahead of a handler.
+		StreamRequestBody:            true,
+		DisablePreParseMultipartForm: true,
 		// Timeouts are what stop a handful of slow or stalled connections
 		// from holding sockets open until the process runs out of them.
 		ReadTimeout:  15 * time.Second,
@@ -339,6 +346,7 @@ func run() ( err error ) {
 	app.Use( middleware.SecurityHeaders( settings ) )
 	app.Use( middleware.RateLimit( settings , logger ) )
 	app.Use( middleware.RequestLog( logger ) )
+	app.Use( middleware.BodyLimit( cfg.BodyLimit ) )
 
 	handlers.Register( app )
 

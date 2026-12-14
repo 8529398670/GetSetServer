@@ -26,6 +26,10 @@ const (
 	// EventUserDataCopied is POST /api/admin/users/{user_id}/copy-from
 	// (user_data.go), never on a dry run.
 	EventUserDataCopied    = "user.data_copied"
+	// EventUserExported and EventUserImported are the transfer routes
+	// (routes/transfer.go); an import sends its event never on a dry run.
+	EventUserExported      = "user.exported"
+	EventUserImported      = "user.imported"
 	// EventMirrorCreated and EventMirrorDeleted are the mirror routes
 	// (routes/mirrors.go). A sync sends nothing: it runs every 30 seconds.
 	EventMirrorCreated     = "mirror.created"
@@ -48,6 +52,7 @@ const (
 
 var WebhookEvents = []string{
 	EventUserCreated , EventUserDisabled , EventUserDeleted , EventUserDataCopied ,
+	EventUserExported , EventUserImported ,
 	EventMirrorCreated , EventMirrorDeleted ,
 	EventAPIKeyCreated , EventAPIKeyRevoked ,
 	EventInviteLinkCreated , EventInviteLinkRevoked ,

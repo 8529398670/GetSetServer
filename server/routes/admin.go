@@ -544,6 +544,11 @@ func ( handlers *Handlers ) resetTwoFactor( c fiber.Ctx , in *userIDPath ) ( rep
 	return
 }
 
+type deleteUserRequest struct {
+	userIDPath
+	Moved bool `json:"moved,omitempty" jsonschema_description:"true once the account moved to another instance and the import there answered: each kind of record then removes here what the move took along (AUTH-89)."`
+}
+
 type deleteUserReply struct {
 	Ok      bool           `json:"ok"`
 	Removed models.Revoked `json:"removed"`
@@ -567,12 +572,14 @@ type deleteUserReply struct {
 //         "deletes an admin; nobody deletes the owner or themselves.",
 //     mcp="admin_delete_user", destructive=True,
 // )
-func ( handlers *Handlers ) deleteUser( c fiber.Ctx , in *userIDPath ) ( reply *deleteUserReply , err error ) {
-	removed , delete_err := models.DeleteUser( handlers.store( c ) , in.UserID , security.UserFrom( c ).ID )
+func ( handlers *Handlers ) deleteUser( c fiber.Ctx , in *deleteUserRequest ) ( reply *deleteUserReply , err error ) {
+	remove := models.DeleteUser
+	if in.Moved { remove = models.DeleteMovedUser }
+	removed , delete_err := remove( handlers.store( c ) , in.UserID , security.UserFrom( c ).ID )
 	switch {
 	case delete_err == nil:
-		handlers.audit( c , logs.KindAdmin , "user deleted" , fiber.Map{ "user_id": in.UserID } )
-		handlers.Webhooks.EmitAs( handlers.store( c ) , webhookActor( c ) , models.EventUserDeleted , map[string]any{ "user_id": in.UserID } )
+		handlers.audit( c , logs.KindAdmin , "user deleted" , deletedDetail( in.UserID , in.Moved ) )
+		handlers.Webhooks.EmitAs( handlers.store( c ) , webhookActor( c ) , models.EventUserDeleted , deletedDetail( in.UserID , in.Moved ) )
 		reply = &deleteUserReply{ Ok: true , Removed: removed }
 	case errors.Is( delete_err , db.ErrNotFound ):
 		err = refuse( fiber.StatusNotFound , "no such user" )
@@ -585,6 +592,14 @@ func ( handlers *Handlers ) deleteUser( c fiber.Ctx , in *userIDPath ) ( reply *
 	default:
 		err = delete_err
 	}
+	return
+}
+
+// deletedDetail is what the audit entry and user.deleted say of a delete:
+// the account, and moved: true when it moved away (AUTH-89).
+func deletedDetail( user_id uint64 , moved bool ) ( detail map[string]any ) {
+	detail = map[string]any{ "user_id": user_id }
+	if moved { detail[ "moved" ] = true }
 	return
 }
 

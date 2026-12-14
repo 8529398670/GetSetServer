@@ -48,19 +48,8 @@ func copyFiles( tx *db.Tx , from *User , to *User , ids *IDMap , options CopyOpt
 	for name := range existing { taken[ name ] = true }
 	sub_key := encryption.SubKey( store.Root() , encryption.PurposeFiles )
 	for _ , file := range theirs {
-		name := file.Name
-		if existing[ nameKey( name ) ] {
-			report.Clash( name )
-			if options.OnNameClash == ClashSkip {
-				report.Skipped++
-				continue
-			}
-			extension := filepath.Ext( name )
-			if extension == name { extension = "" }
-			name = suffixedName( strings.TrimSuffix( name , extension ) , extension , options.FromName ,
-				func( text string ) bool { return len( text ) <= fileNameMax } ,
-				func( candidate string ) bool { return taken[ nameKey( candidate ) ] } )
-		}
+		name , skip := fileCopyName( file.Name , existing , taken , options , &report )
+		if skip { continue }
 		key , key_err := encryption.ChaChaEncryptString( sub_key , encryption.GenerateKeyHex() )
 		if key_err != nil {
 			err = key_err
@@ -105,6 +94,27 @@ func copyFiles( tx *db.Tx , from *User , to *User , ids *IDMap , options CopyOpt
 	return
 }
 
+// fileCopyName is the name a copied or imported file gets: its own, or by
+// the clash rule when existing (the account's own names) has it, with the
+// suffix before the extension ("notes (from Alice).txt"); merge is suffix
+// here. skip is true when the rule leaves it out, which is counted.
+func fileCopyName( name string , existing map[ string ]bool , taken map[ string ]bool , options CopyOptions , report *PartReport ) ( result string , skip bool ) {
+	result = name
+	if existing[ nameKey( name ) ] == false { return }
+	report.Clash( name )
+	if options.OnNameClash == ClashSkip {
+		report.Skipped++
+		skip = true
+		return
+	}
+	extension := filepath.Ext( name )
+	if extension == name { extension = "" }
+	result = suffixedName( strings.TrimSuffix( name , extension ) , extension , options.FromName ,
+		func( text string ) bool { return len( text ) <= fileNameMax } ,
+		func( candidate string ) bool { return taken[ nameKey( candidate ) ] } )
+	return
+}
+
 // copyFileBytes reads source's bytes and seals them again, piece by piece,
 // as target's, in the uploads folder first and then moved into place, so a
 // half-written copy is never where a finished file is looked for.
@@ -112,6 +122,18 @@ func copyFileBytes( store *db.Store , source *File , target *File ) ( err error 
 	reader , err := OpenFile( store , source )
 	if err != nil { return }
 	defer reader.Close()
+	if err = stageSealed( store , target , reader ); err != nil { return }
+	if err = os.Rename( uploadPath( store , target.ID ) , finishedPath( store , target.ID ) ); err != nil {
+		os.Remove( uploadPath( store , target.ID ) )
+	}
+	return
+}
+
+// stageSealed reads target.Size plain bytes from plain and seals them, piece
+// by piece, under target's id and key into uploads/<target id>, where
+// nothing looks for a finished file. Whatever fails, it leaves nothing
+// behind; the caller moves the file into place.
+func stageSealed( store *db.Store , target *File , plain io.Reader ) ( err error ) {
 	target_key , err := encryption.ChaChaDecryptBase64String( encryption.SubKey( store.Root() , encryption.PurposeFiles ) , target.Key )
 	if err != nil { return }
 	for _ , directory := range []string{ store.FilesDir() , store.UploadsDir() } {
@@ -123,13 +145,13 @@ func copyFileBytes( store *db.Store , source *File , target *File ) ( err error 
 	defer func() {
 		if err != nil { os.Remove( staging ) }
 	}()
-	for index := 0; index < source.Chunks; index++ {
-		plain := make( []byte , source.chunkLength( index ) )
-		if _ , err = io.ReadFull( reader , plain ); err != nil {
+	for index := 0; index < target.Chunks; index++ {
+		piece := make( []byte , target.chunkLength( index ) )
+		if _ , err = io.ReadFull( plain , piece ); err != nil {
 			written.Close()
 			return
 		}
-		sealed , seal_err := encryption.ChaChaEncryptBound( target_key , plain , target.chunkBound( index ) )
+		sealed , seal_err := encryption.ChaChaEncryptBound( target_key , piece , target.chunkBound( index ) )
 		if seal_err == nil { _ , seal_err = written.Write( sealed ) }
 		if seal_err != nil {
 			err = seal_err
@@ -141,7 +163,6 @@ func copyFileBytes( store *db.Store , source *File , target *File ) ( err error 
 		written.Close()
 		return
 	}
-	if err = written.Close(); err != nil { return }
-	err = os.Rename( staging , finishedPath( store , target.ID ) )
+	err = written.Close()
 	return
 }

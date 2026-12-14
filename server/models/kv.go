@@ -218,7 +218,7 @@ func deleteKVForUserTx( tx *db.Tx , user_id uint64 ) ( err error ) {
 // The kv.max_keys_per_account limit applies to writes through the API, not
 // to a copy or a mirror.
 func init() {
-	RegisterUserData( UserData{ Name: "store" , Copy: copyKV , Mirror: kvMirror{} } )
+	RegisterUserData( UserData{ Name: "store" , Copy: copyKV , Mirror: kvMirror{} , Export: exportKV , Import: importKV , Left: leftKV } )
 }
 
 // kvCopyKey is key with ".from-<name>" added, still a valid key: the clash
@@ -279,6 +279,68 @@ func copyKV( tx *db.Tx , from *User , to *User , ids *IDMap , options CopyOption
 		ids.Set( "store" , value.Key , key )
 		report.Copied++
 	}
+	return
+}
+
+// exportKV writes each live value as it is kept, one line apiece, soft-deleted
+// ones left out as a copy leaves them. The values are held sealed by the
+// database layer, so the line carries the plain text and the receiving
+// instance seals it again under its own keys when it stores it.
+func exportKV( tx *db.Tx , user *User , out *PartWriter ) ( err error ) {
+	var write_err error
+	err = tx.ForEachPrefix( db.BucketKV , kvPrefix( user.ID ) , func() any { return &KV{} } , func( _ []byte , item any ) bool {
+		if found := item.( *KV ); found.Deleted() == false && write_err == nil { write_err = out.Write( found ) }
+		return write_err == nil
+	} )
+	if err == nil { err = write_err }
+	return
+}
+
+// importKV stores each value as user's, as copyKV does: under its own key, or
+// under kvCopyKey's when user already has that key live (the clash rule:
+// skip leaves it out, suffix and merge rename). The key limit applies to the
+// API, not to a transfer. Source times are kept. A key or value a store
+// could never hold is refused as a bad bundle.
+func importKV( tx *db.Tx , user *User , in *PartReader , ids *IDMap , options CopyOptions ) ( report PartReport , err error ) {
+	taken := map[ string ]bool{}
+	err = tx.ForEachPrefix( db.BucketKV , kvPrefix( user.ID ) , func() any { return &KV{} } , func( _ []byte , item any ) bool {
+		if found := item.( *KV ); found.Deleted() == false { taken[ found.Key ] = true }
+		return true
+	} )
+	if err != nil { return }
+	value := &KV{}
+	for in.Next( value ) {
+		if ValidKVKey( value.Key ) == false {
+			err = BadBundle( "store: " + ErrKVKey.Error() )
+			return
+		}
+		if utf8.ValidString( value.Value ) == false {
+			err = BadBundle( "store: " + ErrKVNotText.Error() )
+			return
+		}
+		key := value.Key
+		if taken[ key ] {
+			report.Clash( key )
+			if options.OnNameClash == ClashSkip {
+				report.Skipped++
+				continue
+			}
+			key = kvCopyKey( key , options.FromName , func( candidate string ) bool { return taken[ candidate ] } )
+		}
+		taken[ key ] = true
+		made := KV{ UserID: user.ID , Key: key , Value: value.Value , CreatedAt: value.CreatedAt , UpdatedAt: value.UpdatedAt , UpdatedBy: value.UpdatedBy }
+		if err = tx.Put( db.BucketKV , kvRecordKey( user.ID , key ) , &made ); err != nil { return }
+		ids.Set( "store" , value.Key , key )
+		report.Copied++
+		value = &KV{}
+	}
+	return
+}
+
+// leftKV removes the account's store when it moved away (AUTH-89): every value
+// is the account's alone, deleted ones still inside the restore window too.
+func leftKV( tx *db.Tx , user *User ) ( err error ) {
+	err = deleteKVForUserTx( tx , user.ID )
 	return
 }
 

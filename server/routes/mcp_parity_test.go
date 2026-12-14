@@ -217,6 +217,7 @@ func TestTheMCPManifestIsForSignedInCallers( t *testing.T ) {
 func TestMeSaysWhereTheMCPReferenceIs( t *testing.T ) {
 	fixture := newAuthFixture( t )
 	alice := fixture.signIn( t , fixture.alice.ID )
+	fixture.cfg.Repo = "" // an app's own defaults.yaml may name its repo
 	if _ , me := alice.do( t , http.MethodGet , "/api/me" , nil ); me[ "mcp_url" ] != "/api/mcp.json" {
 		t.Fatalf( "without a repo: %v" , me[ "mcp_url" ] )
 	}
