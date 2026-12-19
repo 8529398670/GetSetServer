@@ -48,6 +48,9 @@ const (
 	// BucketKV is the key-value store: <user id, 8 bytes><name> -> a value.
 	// See models/kv.go.
 	BucketKV          = "kv"
+	// BucketKVHistory holds the earlier versions of those values:
+	// <user id, 8 bytes><name><0><revision, 8 bytes>. See models/kv_history.go.
+	BucketKVHistory   = "kv_history"
 	// BucketViewLinks holds read-only links to one account. See models/view_link.go.
 	BucketViewLinks   = "view_links"
 	// BucketMirrors and BucketMirrorLinks keep copies of one account's data
@@ -63,7 +66,7 @@ const (
 	BucketSchema      = "schema"
 )
 
-var bucketNames = []string{ BucketUsers , BucketSessions , BucketLoginTokens , BucketAPIKeys , BucketInviteLinks , BucketSignInChallenges , BucketJobs , BucketWebhooks , BucketWebhookDeliveries , BucketFiles , BucketIPNames , BucketKV , BucketViewLinks , BucketMirrors , BucketMirrorLinks , BucketInstances , BucketMeta , BucketSchema }
+var bucketNames = []string{ BucketUsers , BucketSessions , BucketLoginTokens , BucketAPIKeys , BucketInviteLinks , BucketSignInChallenges , BucketJobs , BucketWebhooks , BucketWebhookDeliveries , BucketFiles , BucketIPNames , BucketKV , BucketKVHistory , BucketViewLinks , BucketMirrors , BucketMirrorLinks , BucketInstances , BucketMeta , BucketSchema }
 
 type Store struct {
 	bolt          *bolt.DB
@@ -753,14 +756,20 @@ func ( tx *Tx ) ForEachPrefix( bucket string , prefix []byte , newItem func() an
 	return
 }
 
+// KeysWithPrefix is every key that starts with prefix, in order, the records
+// left unread.
+func ( tx *Tx ) KeysWithPrefix( bucket string , prefix []byte ) ( keys [][]byte ) {
+	cursor := tx.tx.Bucket( []byte( bucket ) ).Cursor()
+	for key , _ := cursor.Seek( prefix ); key != nil && bytes.HasPrefix( key , prefix ); key , _ = cursor.Next() {
+		keys = append( keys , append( []byte( nil ) , key... ) )
+	}
+	return
+}
+
 // DeletePrefix removes every key that starts with prefix, unread.
 func ( tx *Tx ) DeletePrefix( bucket string , prefix []byte ) ( removed int , err error ) {
 	target := tx.tx.Bucket( []byte( bucket ) )
-	doomed := [][]byte{}
-	cursor := target.Cursor()
-	for key , _ := cursor.Seek( prefix ); key != nil && bytes.HasPrefix( key , prefix ); key , _ = cursor.Next() {
-		doomed = append( doomed , append( []byte( nil ) , key... ) )
-	}
+	doomed := tx.KeysWithPrefix( bucket , prefix )
 	for _ , key := range doomed {
 		if err = target.Delete( key ); err != nil { return }
 	}

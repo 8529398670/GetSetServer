@@ -8,6 +8,12 @@
 const Store = {
   me: null,
   limit: 0,
+  // The stored value the form was filled from: { key , revision }, or null.
+  loaded: null,
+  // Per key, the writes made on this page: see record().
+  chains: {},
+  // The key the History card shows, or null.
+  historyKey: null,
 
   async init( me ) {
     this.me = me;
@@ -24,7 +30,10 @@ const Store = {
 
     const form = Dom.get( "store-form" );
     Dom.onSubmit( form , this.onSave.bind( this ) );
-    Dom.get( "store-new" ).addEventListener( "click" , () => this.fill( "" , "" ) );
+    Dom.get( "store-new" ).addEventListener( "click" , () => this.fill( "" , "" , 0 ) );
+    Dom.get( "store-conflict-load" ).addEventListener( "click" , () => this.reload( Dom.get( "store-key" ).value.trim() ).catch( ( error ) => App.showError( error.message ) ) );
+    Dom.get( "store-conflict-overwrite" ).addEventListener( "click" , () => this.save( true ) );
+    Dom.get( "store-history-close" ).addEventListener( "click" , () => this.closeHistory() );
     Dom.get( "store-value" ).addEventListener( "input" , () => this.showSize() );
     this.showSize();
 
@@ -104,64 +113,194 @@ const Store = {
     info.classList.toggle( "text-danger" , this.limit > 0 && size > this.limit );
   },
 
-  fill( key , value ) {
+  // revision is the one the value was read at, or 0 for a form that did not
+  // start from a stored value.
+  fill( key , value , revision ) {
     Dom.get( "store-key" ).value = key;
     Dom.get( "store-value" ).value = value;
+    this.loaded = revision ? { key: key , revision: revision } : null;
+    this.showConflict( null );
     this.showSize();
   },
 
-  // What is stored under key now, or null: what an undo puts back.
+  // What is stored under key now: no value and revision 0 when there is none.
   async current( key ) {
     try {
-      return ( await Api.storeGet( key ) ).value;
+      return await Api.storeGet( key );
     } catch ( error ) {
-      if ( error.status === 404 ) return null;
+      if ( error.status === 404 ) return { key: key , value: null , revision: 0 };
       throw error;
     }
   },
 
-  // Saving is one undo step: back to the value it had, or to no value at all
-  // when the key is new.
   async onSave( event ) {
     event.preventDefault();
-    const form = event.target;
+    await this.save( false );
+  },
+
+  // Saves what is in the form. If the value is no longer the one the form was
+  // filled from, nothing is saved and the person is asked what to do, unless
+  // overwrite says they already chose.
+  async save( overwrite ) {
     const key = Dom.get( "store-key" ).value.trim();
     const value = Dom.get( "store-value" ).value;
     try {
-      const previous = await this.current( key );
-      await Api.storeSet( key , value );
-      Undo.record( {
-        label: I18n.get( "undo.set_value" ),
-        undo: async () => {
-          if ( previous === null ) await Api.storeDelete( key );
-          else await Api.storeSet( key , previous );
-          await this.reload( key );
-        },
-        redo: async () => { await Api.storeSet( key , value ); await this.reload( key ); },
-      } );
-      Undo.saved( form );
+      const before = await this.current( key );
+      if ( !overwrite && this.loaded && this.loaded.key === key && this.loaded.revision !== before.revision ) {
+        this.showConflict( key );
+        return;
+      }
+      const saved = await Api.storeSet( key , value , before.revision );
+      this.record( before , value , saved.revision , I18n.get( "undo.set_value" ) );
+      this.loaded = { key: key , revision: saved.revision };
+      this.showConflict( null );
+      Undo.saved( Dom.get( "store-form" ) );
       Dom.toast( I18n.get( "store.saved" ).replace( "{key}" , key ) , "ok" );
-      await this.refresh();
+      await this.refreshAll( key );
     } catch ( error ) {
-      App.showError( error.message );
+      // Written by someone else between the read above and the save.
+      if ( error.status === 409 && error.payload && error.payload.revision !== undefined ) this.showConflict( key );
+      else App.showError( error.message );
     }
   },
 
-  // After an undo or redo: the list, and the form if it shows that key.
+  // A write is one undo step: back to the value before it, or to no value at
+  // all when the key is new.
+  //
+  // Writes made here on top of one another share a chain, which knows the
+  // revision the last of them (or of their undos) left. Undo writes only if
+  // the value is still there, and Undo answers the 409 otherwise. A write on
+  // top of someone else's starts a new chain, so undoing past it stops rather
+  // than taking their change away.
+  record( before , value , revision , label ) {
+    const key = before.key;
+    let chain = this.chains[ key ];
+    if ( !chain || chain.revision !== before.revision ) {
+      chain = { revision: 0 };
+      this.chains[ key ] = chain;
+    }
+    chain.revision = revision;
+    const put = async ( text ) => {
+      if ( text === null ) {
+        const now = await this.current( key );
+        if ( now.revision !== chain.revision ) throw Object.assign( new Error( I18n.get( "undo.conflict" ) ) , { status: 409 } );
+        await Api.storeDelete( key );
+        chain.revision = 0;
+      } else {
+        chain.revision = ( await Api.storeSet( key , text , chain.revision ) ).revision;
+      }
+      await this.reload( key );
+    };
+    Undo.record( { label: label , undo: () => put( before.value ) , redo: () => put( value ) } );
+  },
+
+  // After the value changed some other way: the list, the history, and the
+  // form if it shows that key.
   async reload( key ) {
     if ( Dom.get( "store-key" ).value.trim() === key ) {
-      const value = await this.current( key );
-      this.fill( key , value === null ? "" : value );
+      const now = await this.current( key );
+      this.fill( key , now.value === null ? "" : now.value , now.revision );
     }
+    await this.refreshAll( key );
+  },
+
+  async refreshAll( key ) {
     await this.refresh();
+    if ( this.historyKey === key ) await this.drawHistory();
+  },
+
+  // The notice that the value changed since it was loaded, or none for null.
+  showConflict( key ) {
+    Dom.show( Dom.get( "store-conflict" ) , key !== null );
+    if ( key !== null ) Dom.text( Dom.get( "store-conflict-text" ) , I18n.get( "store.conflict" ).replace( "{key}" , () => key ) );
   },
 
   async edit( row ) {
     try {
       const found = await Api.storeGet( row.key );
-      this.fill( found.key , found.value );
+      this.fill( found.key , found.value , found.revision );
       Dom.reveal( Dom.get( "store-edit-card" ) );
       Dom.get( "store-value" ).focus( { preventScroll: true } );
+    } catch ( error ) {
+      App.showError( error.message );
+    }
+  },
+
+  // The History card: one key's earlier values, to look at and restore.
+  async openHistory( row ) {
+    this.historyKey = row.key;
+    await this.drawHistory();
+    if ( this.historyKey ) Dom.reveal( Dom.get( "store-history-card" ) );
+  },
+
+  closeHistory() {
+    this.historyKey = null;
+    Dom.show( Dom.get( "store-history-card" ) , false );
+  },
+
+  async drawHistory() {
+    const key = this.historyKey;
+    let page;
+    try {
+      page = await Api.storeHistory( key );
+    } catch ( error ) {
+      this.closeHistory();
+      // Deleted: there is no history to show, and nothing went wrong.
+      if ( error.status !== 404 ) App.showError( error.message );
+      return;
+    }
+    if ( this.historyKey !== key ) return;
+    Dom.text( Dom.get( "store-history-heading" ) , I18n.get( "store.history_heading" ).replace( "{key}" , () => key ) );
+    Dom.get( "store-history-table" ).querySelector( "tbody" ).replaceChildren( ...page.versions.map( ( version ) => this.versionRow( key , version ) ) );
+    Dom.show( Dom.get( "store-history-list" ) , page.versions.length > 0 );
+    Dom.show( Dom.get( "store-history-empty" ) , page.versions.length === 0 );
+    Dom.show( Dom.get( "store-version" ) , false );
+    Dom.show( Dom.get( "store-history-card" ) , true );
+  },
+
+  versionRow( key , version ) {
+    const button = ( label , run , write ) => Dom.el( "button" , {
+      class: "btn btn-sm btn-outline-secondary",
+      attrs: write ? { type: "button" , "data-write": "" } : { type: "button" },
+      text: I18n.get( label ),
+      on: { click: run },
+    } );
+    return Dom.el( "tr" , { children: [
+      Dom.el( "td" , { class: "text-nowrap" , children: [ Dom.when( version.updated_at ) ] } ),
+      Dom.el( "td" , { class: "text-nowrap" , text: Dom.size( version.size ) } ),
+      Dom.el( "td" , { class: "text-break" , text: version.updated_by || "" } ),
+      Dom.el( "td" , { class: "text-nowrap" , children: [ Dom.rowActions( key , [
+        button( "store.history_view" , () => this.viewVersion( key , version ) , false ),
+        button( "store.history_restore" , () => this.restoreVersion( key , version ) , true ),
+      ] ) ] } ),
+    ] } );
+  },
+
+  async viewVersion( key , version ) {
+    try {
+      const found = await Api.storeVersion( key , version.revision );
+      if ( this.historyKey !== key ) return;
+      Dom.text( Dom.get( "store-version-heading" ) , I18n.get( "store.history_version" )
+        .replace( "{when}" , () => new Date( found.updated_at ).toLocaleString() ) );
+      Dom.text( Dom.get( "store-version-value" ) , found.value );
+      Dom.show( Dom.get( "store-version" ) , true );
+      Dom.reveal( Dom.get( "store-version" ) );
+    } catch ( error ) {
+      App.showError( error.message );
+    }
+  },
+
+  async restoreVersion( key , version ) {
+    try {
+      const before = await this.current( key );
+      const restored = await Api.storeRestoreVersion( key , version.revision , before.revision );
+      this.record( before , restored.value , restored.revision , I18n.get( "undo.restored_version" ) );
+      Dom.toast( I18n.get( "store.history_restored" ).replace( "{key}" , () => key ) , "ok" );
+      // The form is filled again only if it was showing this value untouched:
+      // text being typed there is kept, and saving it asks first.
+      const typed = Dom.get( "store-value" ).value;
+      if ( this.loaded && this.loaded.key === key && typed === before.value ) await this.reload( key );
+      else await this.refreshAll( key );
     } catch ( error ) {
       App.showError( error.message );
     }
@@ -170,7 +309,7 @@ const Store = {
   async remove( row ) {
     try {
       await Api.storeDelete( row.key );
-      await this.refresh();
+      await this.refreshAll( row.key );
     } catch ( error ) {
       App.showError( error.message );
       return;
@@ -179,7 +318,7 @@ const Store = {
       label: I18n.get( "undo.deleted_value" ),
       toast: true,
       undo: async () => { await Api.storeRestore( row.key ); await this.refresh(); },
-      redo: async () => { await Api.storeDelete( row.key ); await this.refresh(); },
+      redo: async () => { await Api.storeDelete( row.key ); await this.refreshAll( row.key ); },
     } );
   },
 
@@ -194,6 +333,12 @@ const Store = {
           attrs: { type: "button" , "data-write": "" },
           text: I18n.get( "store.edit_button" ),
           on: { click: () => this.edit( row ) },
+        } ),
+        Dom.el( "button" , {
+          class: "btn btn-sm btn-outline-secondary",
+          attrs: { type: "button" },
+          text: I18n.get( "store.history_button" ),
+          on: { click: () => this.openHistory( row ) },
         } ),
         Dom.el( "button" , {
           class: "btn btn-sm btn-outline-danger",

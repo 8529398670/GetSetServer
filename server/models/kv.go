@@ -3,6 +3,7 @@ package models
 import (
 	json "encoding/json"
 	errors "errors"
+	fmt "fmt"
 	regexp "regexp"
 	strconv "strconv"
 	strings "strings"
@@ -28,7 +29,32 @@ var (
 	ErrKVTooBig   = errors.New( "the value is larger than kv.max_value_bytes" )
 	ErrKVLimit    = errors.New( "this account already has the most keys it may keep" )
 	ErrKVNotFound = errors.New( "no such key" )
+	ErrKVFind     = errors.New( "find is the text to look for, and may not be empty" )
+	ErrKVNoMatch  = errors.New( "the value does not contain that text" )
 )
+
+// KVConflict refuses a write that named the revision it read (expect) when
+// the value is at another one now. Revision is that one, 0 for no such key.
+type KVConflict struct {
+	Revision uint64
+}
+
+func ( conflict *KVConflict ) Error() ( text string ) {
+	text = fmt.Sprintf( "the value has changed since it was read: it is at revision %d now" , conflict.Revision )
+	if conflict.Revision == 0 { text = "there is no value under that key now" }
+	return
+}
+
+// KVManyMatches refuses a replace of one match when the text is there more
+// than once.
+type KVManyMatches struct {
+	Count int
+}
+
+func ( many *KVManyMatches ) Error() ( text string ) {
+	text = fmt.Sprintf( "the value contains that text %d times: give more of it, or set all to replace every one" , many.Count )
+	return
+}
 
 // KVKeyPattern is what a key may be: one URL path segment that needs no
 // escaping, so `curl .../api/kv/<key>` works as typed.
@@ -46,13 +72,35 @@ type KV struct {
 	// UpdatedBy is how the last write came in: "browser", or "key <name>"
 	// for an API key. Shown on the Store screen; never a credential.
 	UpdatedBy string `json:"updated_by,omitempty"`
+	// Revision changes with every write and is never used twice in one
+	// database, so a key deleted and set again cannot pass for the one it
+	// was. 0 is a value stored before revisions: read CurrentRevision.
+	Revision uint64 `json:"revision,omitempty"`
+	// Appended says the last write was an append. A run of them keeps one
+	// version, see keepKVVersionTx.
+	Appended bool `json:"appended,omitempty"`
 	SoftDelete
+}
+
+// CurrentRevision is the value's revision: 1 for one stored before there were
+// revisions, as nextKVRevisionTx starts at 2. 0 always means no such key.
+func ( kv *KV ) CurrentRevision() ( revision uint64 ) {
+	revision = max( kv.Revision , 1 )
+	return
+}
+
+func nextKVRevisionTx( tx *db.Tx ) ( revision uint64 , err error ) {
+	sequence , err := tx.NextSequence( db.BucketKV )
+	revision = sequence + 1
+	return
 }
 
 // KVLimits are the kv section of config.yaml, as the model needs them.
 type KVLimits struct {
 	MaxValueBytes     int
 	MaxKeysPerAccount int
+	// MaxVersionsPerKey is how many earlier values a key keeps; 0 is none.
+	MaxVersionsPerKey int
 }
 
 func ValidKVKey( key string ) ( result bool ) {
@@ -104,27 +152,105 @@ func GetKV( store *db.Store , user_id uint64 , key string ) ( kv *KV , err error
 // SetKV stores value under key, creating it or replacing what is there.
 // created says it was not there (or was deleted) before. A new key is refused
 // with ErrKVLimit once the account keeps limits.MaxKeysPerAccount live keys.
-func SetKV( store *db.Store , user_id uint64 , key string , value []byte , by string , limits KVLimits ) ( kv *KV , created bool , err error ) {
+// expect is the revision the caller read, see KVConflict; nil saves whatever
+// is there.
+func SetKV( store *db.Store , user_id uint64 , key string , value []byte , by string , limits KVLimits , expect *uint64 ) ( kv *KV , created bool , err error ) {
+	if err = CheckKVValue( value , limits ); err != nil { return }
+	kv , created , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , _ *KV ) ( next string , appended bool , edit_err error ) {
+		next = string( value )
+		return
+	} )
+	return
+}
+
+// AppendKV adds text to the end of the value under key, exactly as given,
+// creating the key when it is not there. The size limit is the whole value's.
+func AppendKV( store *db.Store , user_id uint64 , key string , text []byte , by string , limits KVLimits , expect *uint64 ) ( kv *KV , created bool , err error ) {
+	if err = CheckKVValue( text , limits ); err != nil { return }
+	kv , created , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , current *KV ) ( next string , appended bool , edit_err error ) {
+		appended = true
+		if current != nil { next = current.Value }
+		if len( next ) + len( text ) > limits.MaxValueBytes {
+			edit_err = ErrKVTooBig
+			return
+		}
+		next += string( text )
+		return
+	} )
+	return
+}
+
+// ReplaceKV puts replacement where find is in the value under key: exact
+// text, not a pattern. More than one match is refused with KVManyMatches
+// unless all is set, none with ErrKVNoMatch.
+func ReplaceKV( store *db.Store , user_id uint64 , key string , find string , replacement string , all bool , by string , limits KVLimits , expect *uint64 ) ( kv *KV , replaced int , err error ) {
+	if find == "" {
+		err = ErrKVFind
+		return
+	}
+	if utf8.ValidString( find ) == false || utf8.ValidString( replacement ) == false {
+		err = ErrKVNotText
+		return
+	}
+	kv , _ , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , current *KV ) ( next string , appended bool , edit_err error ) {
+		if current == nil {
+			edit_err = ErrKVNotFound
+			return
+		}
+		replaced = strings.Count( current.Value , find )
+		switch {
+		case replaced == 0:
+			edit_err = ErrKVNoMatch
+		case replaced > 1 && all == false:
+			edit_err = &KVManyMatches{ Count: replaced }
+		// Measured before it is built: a short find and a long replacement
+		// could otherwise ask for far more memory than any value may take.
+		case len( current.Value ) + replaced * ( len( replacement ) - len( find ) ) > limits.MaxValueBytes:
+			edit_err = ErrKVTooBig
+		default:
+			next = strings.ReplaceAll( current.Value , find , replacement )
+		}
+		return
+	} )
+	if err != nil { replaced = 0 }
+	return
+}
+
+// writeKV is every write through the API, in one transaction: it hands edit
+// the live value (nil when there is none) and stores what edit answers,
+// keeping the value it replaces as a version (kv_history.go).
+func writeKV( store *db.Store , user_id uint64 , key string , by string , limits KVLimits , expect *uint64 , edit func( tx *db.Tx , current *KV ) ( next string , appended bool , err error ) ) ( kv *KV , created bool , err error ) {
 	if ValidKVKey( key ) == false {
 		err = ErrKVKey
 		return
 	}
-	if err = CheckKVValue( value , limits ); err != nil { return }
 	err = store.Write( func( tx *db.Tx ) ( tx_err error ) {
 		record_key := kvRecordKey( user_id , key )
 		now := time.Now().UTC()
 		existing := &KV{}
 		get_err := tx.Get( db.BucketKV , record_key , existing )
-		switch {
-		case get_err != nil && errors.Is( get_err , db.ErrNotFound ) == false:
+		if errors.Is( get_err , db.ErrNotFound ) {
+			existing = nil
+		} else if get_err != nil {
 			tx_err = get_err
 			return
-		case get_err == nil && existing.Deleted() == false:
-			existing.Value = string( value )
-			existing.UpdatedAt = now
-			existing.UpdatedBy = by
-			kv = existing
-		default:
+		}
+		var current *KV
+		if existing != nil && existing.Deleted() == false { current = existing }
+		if expect != nil {
+			now_at := uint64( 0 )
+			if current != nil { now_at = current.CurrentRevision() }
+			if now_at != *expect {
+				tx_err = &KVConflict{ Revision: now_at }
+				return
+			}
+		}
+		next , appended , tx_err := edit( tx , current )
+		if tx_err != nil { return }
+		made := &KV{ UserID: user_id , Key: key , Value: next , CreatedAt: now , UpdatedAt: now , UpdatedBy: by , Appended: appended }
+		if current != nil {
+			made.CreatedAt = current.CreatedAt
+		} else {
 			count := 0
 			tx_err = tx.ForEachPrefix( db.BucketKV , kvPrefix( user_id ) , func() any { return &KV{} } , func( _ []byte , item any ) bool {
 				if item.( *KV ).Deleted() == false { count++ }
@@ -135,10 +261,12 @@ func SetKV( store *db.Store , user_id uint64 , key string , value []byte , by st
 				tx_err = ErrKVLimit
 				return
 			}
-			kv = &KV{ UserID: user_id , Key: key , Value: string( value ) , CreatedAt: now , UpdatedAt: now , UpdatedBy: by }
 			created = true
 		}
-		tx_err = tx.Put( db.BucketKV , record_key , kv )
+		if tx_err = keepKVVersionTx( tx , existing , made , limits.MaxVersionsPerKey ); tx_err != nil { return }
+		if made.Revision , tx_err = nextKVRevisionTx( tx ); tx_err != nil { return }
+		kv = made
+		tx_err = tx.Put( db.BucketKV , record_key , made )
 		return
 	} )
 	if err != nil {
@@ -195,17 +323,32 @@ func ListKV( store *db.Store , user_id uint64 , prefix string ) ( values []KV , 
 	return
 }
 
-// PurgeDeletedKV removes values deleted longer ago than RestoreWindow. The
+// PurgeDeletedKV removes values deleted longer ago than RestoreWindow, and
+// their versions. The
 // purge job calls it.
 func PurgeDeletedKV( store *db.Store ) ( removed int , err error ) {
-	removed , err = store.DeleteWhere( db.BucketKV , func() any { return &KV{} } ,
-		func( _ []byte , item any ) bool { return item.( *KV ).deletedLongAgo() } )
+	err = store.Write( func( tx *db.Tx ) ( tx_err error ) {
+		doomed := []*KV{}
+		tx_err = tx.ForEach( db.BucketKV , func() any { return &KV{} } , func( _ []byte , item any ) bool {
+			if found := item.( *KV ); found.deletedLongAgo() { doomed = append( doomed , found ) }
+			return true
+		} )
+		if tx_err != nil { return }
+		for _ , found := range doomed {
+			if tx_err = tx.Delete( db.BucketKV , kvRecordKey( found.UserID , found.Key ) ); tx_err != nil { return }
+			if tx_err = deleteKVHistoryTx( tx , found.UserID , found.Key ); tx_err != nil { return }
+		}
+		removed = len( doomed )
+		return
+	} )
+	if err != nil { removed = 0 }
 	return
 }
 
 // deleteKVForUserTx is DeleteUser's: an account's values go with it.
 func deleteKVForUserTx( tx *db.Tx , user_id uint64 ) ( err error ) {
-	_ , err = tx.DeletePrefix( db.BucketKV , kvPrefix( user_id ) )
+	if _ , err = tx.DeletePrefix( db.BucketKV , kvPrefix( user_id ) ); err != nil { return }
+	_ , err = tx.DeletePrefix( db.BucketKVHistory , kvPrefix( user_id ) )
 	return
 }
 
@@ -216,7 +359,8 @@ func deleteKVForUserTx( tx *db.Tx , user_id uint64 ) ( err error ) {
 // <target user id><key>, where GetKV finds it. A key the target already has
 // is a clash; "merge" is "suffix" here, as a value has no items to merge.
 // The kv.max_keys_per_account limit applies to writes through the API, not
-// to a copy or a mirror.
+// to a copy or a mirror. Earlier versions stay behind: only the value as it
+// is now goes along, under a revision of the target's own.
 func init() {
 	RegisterUserData( UserData{ Name: "store" , Copy: copyKV , Mirror: kvMirror{} , Export: exportKV , Import: importKV , Left: leftKV } )
 }
@@ -275,6 +419,10 @@ func copyKV( tx *db.Tx , from *User , to *User , ids *IDMap , options CopyOption
 		taken[ key ] = true
 		made := *value
 		made.UserID , made.Key = to.ID , key
+		if made.Revision , err = nextKVRevisionTx( tx ); err != nil { return }
+		// Only a deleted value can be in the way, and its versions are not
+		// the copy's.
+		if err = deleteKVHistoryTx( tx , to.ID , key ); err != nil { return }
 		if err = tx.Put( db.BucketKV , kvRecordKey( to.ID , key ) , &made ); err != nil { return }
 		ids.Set( "store" , value.Key , key )
 		report.Copied++
@@ -329,6 +477,8 @@ func importKV( tx *db.Tx , user *User , in *PartReader , ids *IDMap , options Co
 		}
 		taken[ key ] = true
 		made := KV{ UserID: user.ID , Key: key , Value: value.Value , CreatedAt: value.CreatedAt , UpdatedAt: value.UpdatedAt , UpdatedBy: value.UpdatedBy }
+		if made.Revision , err = nextKVRevisionTx( tx ); err != nil { return }
+		if err = deleteKVHistoryTx( tx , user.ID , key ); err != nil { return }
 		if err = tx.Put( db.BucketKV , kvRecordKey( user.ID , key ) , &made ); err != nil { return }
 		ids.Set( "store" , value.Key , key )
 		report.Copied++
@@ -378,6 +528,20 @@ func ( kvMirror ) MirrorWrite( tx *db.Tx , user *User , id string , record Mirro
 	stored = cloneRecord( record )
 	stored[ "key" ] , _ = json.Marshal( new_id )
 	stored[ "user_id" ] , _ = json.Marshal( user.ID )
+	existing , next := &KV{} , &KV{}
+	get_err := tx.Get( db.BucketKV , kvRecordKey( user.ID , new_id ) , existing )
+	if errors.Is( get_err , db.ErrNotFound ) {
+		existing = nil
+	} else if get_err != nil {
+		err = get_err
+		return
+	}
+	encoded , _ := json.Marshal( stored )
+	if err = json.Unmarshal( encoded , next ); err != nil { return }
+	if err = keepKVVersionTx( tx , existing , next , KVMirrorVersions() ); err != nil { return }
+	revision , err := nextKVRevisionTx( tx )
+	if err != nil { return }
+	stored[ "revision" ] , _ = json.Marshal( revision )
 	err = tx.Put( db.BucketKV , kvRecordKey( user.ID , new_id ) , stored )
 	return
 }
@@ -386,6 +550,7 @@ func ( kvMirror ) MirrorDelete( tx *db.Tx , user *User , record MirrorRecord , s
 	key := ""
 	json.Unmarshal( record[ "key" ] , &key )
 	if key == "" { return }
-	err = tx.Delete( db.BucketKV , kvRecordKey( user.ID , key ) )
+	if err = tx.Delete( db.BucketKV , kvRecordKey( user.ID , key ) ); err != nil { return }
+	err = deleteKVHistoryTx( tx , user.ID , key )
 	return
 }

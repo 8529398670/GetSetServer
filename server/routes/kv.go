@@ -2,6 +2,7 @@ package routes
 
 import (
 	errors "errors"
+	strconv "strconv"
 	time "time"
 
 	fiber "github.com/gofiber/fiber/v3"
@@ -38,13 +39,30 @@ func ( handlers *Handlers ) kvOn() ( result bool ) {
 
 func ( handlers *Handlers ) kvLimits() ( limits models.KVLimits ) {
 	cfg := handlers.cfg()
-	limits = models.KVLimits{ MaxValueBytes: cfg.KV.MaxValueBytes , MaxKeysPerAccount: cfg.KV.MaxKeysPerAccount }
+	limits = models.KVLimits{ MaxValueBytes: cfg.KV.MaxValueBytes , MaxKeysPerAccount: cfg.KV.MaxKeysPerAccount , MaxVersionsPerKey: cfg.KV.MaxVersionsPerKey }
 	return
 }
 
 // kvKeyPath is one key of your own store.
 type kvKeyPath struct {
 	Key string `json:"key" path:"key" jsonschema:"minLength=1,maxLength=200,pattern=^[A-Za-z0-9._~:@-]+$" jsonschema_description:"The key: 1-200 letters, digits and . _ ~ : @ -" error:"a key is 1-200 characters of letters, digits and . _ ~ : @ -"`
+}
+
+// kvExpect is the optional check every write takes: save only if nobody has
+// written since.
+type kvExpect struct {
+	IfRevision *uint64 `json:"if_revision,omitempty" jsonschema:"minimum=0" jsonschema_description:"Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key." error:"if_revision must be a revision, or 0"`
+}
+
+// kvTail reads only the end of a value.
+type kvTail struct {
+	TailLines int `json:"tail_lines,omitempty" query:"tail_lines" jsonschema:"minimum=1" jsonschema_description:"Only the last this many lines." error:"tail_lines must be 1 or more"`
+	TailBytes int `json:"tail_bytes,omitempty" query:"tail_bytes" jsonschema:"minimum=1" jsonschema_description:"Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines." error:"tail_bytes must be 1 or more"`
+}
+
+func ( tail kvTail ) check() ( err error ) {
+	if tail.TailLines > 0 && tail.TailBytes > 0 { err = refuse( fiber.StatusBadRequest , "give tail_lines or tail_bytes, not both" ) }
+	return
 }
 
 // kvRow is a value's details without the value, for lists.
@@ -54,19 +72,21 @@ type kvRow struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	UpdatedBy string    `json:"updated_by,omitempty" jsonschema_description:"How the last write came in: browser, or key <name>."`
+	Revision  uint64    `json:"revision" jsonschema_description:"Changes with every write. Send it back as if_revision to write only if nobody else has."`
 }
 
 func ( kvRow ) APIName() ( name string ) { name = "StoredValueInfo"; return }
 
 func newKVRow( kv *models.KV ) ( row kvRow ) {
-	row = kvRow{ Key: kv.Key , Size: len( kv.Value ) , CreatedAt: kv.CreatedAt , UpdatedAt: kv.UpdatedAt , UpdatedBy: kv.UpdatedBy }
+	row = kvRow{ Key: kv.Key , Size: len( kv.Value ) , CreatedAt: kv.CreatedAt , UpdatedAt: kv.UpdatedAt , UpdatedBy: kv.UpdatedBy , Revision: kv.CurrentRevision() }
 	return
 }
 
 // kvValueReply is one value with its details.
 type kvValueReply struct {
 	kvRow
-	Value string `json:"value"`
+	Value   string `json:"value"`
+	Partial bool   `json:"partial,omitempty" jsonschema_description:"True when value is only the end of it, as tail_lines or tail_bytes asked. size is always the whole value's."`
 }
 
 func ( kvValueReply ) APIName() ( name string ) { name = "StoredValue"; return }
@@ -94,14 +114,20 @@ func kvWriter( c fiber.Ctx ) ( by string ) {
 
 // kvRefusal answers each way the model can refuse.
 func kvRefusal( cause error ) ( err error ) {
+	var conflict *models.KVConflict
+	var many *models.KVManyMatches
 	switch {
-	case errors.Is( cause , models.ErrKVKey ) || errors.Is( cause , models.ErrKVNotText ):
+	case errors.As( cause , &conflict ):
+		err = refuse( fiber.StatusConflict , cause.Error() , fiber.Map{ "revision": conflict.Revision } )
+	case errors.As( cause , &many ):
+		err = refuse( fiber.StatusConflict , cause.Error() , fiber.Map{ "matches": many.Count } )
+	case errors.Is( cause , models.ErrKVKey ) || errors.Is( cause , models.ErrKVNotText ) || errors.Is( cause , models.ErrKVFind ):
 		err = refuse( fiber.StatusBadRequest , cause.Error() )
 	case errors.Is( cause , models.ErrKVTooBig ):
 		err = refuse( fiber.StatusRequestEntityTooLarge , cause.Error() )
-	case errors.Is( cause , models.ErrKVLimit ):
+	case errors.Is( cause , models.ErrKVLimit ) || errors.Is( cause , models.ErrKVNoMatch ):
 		err = refuse( fiber.StatusConflict , cause.Error() )
-	case errors.Is( cause , models.ErrKVNotFound ):
+	case errors.Is( cause , models.ErrKVNotFound ) || errors.Is( cause , models.ErrKVVersionNotFound ):
 		err = refuse( fiber.StatusNotFound , cause.Error() )
 	default:
 		err = cause
@@ -110,15 +136,32 @@ func kvRefusal( cause error ) ( err error ) {
 }
 
 // setKV is every set, from either door.
-func ( handlers *Handlers ) setKV( c fiber.Ctx , key string , value []byte ) ( reply *kvSetReply , err error ) {
-	user := security.UserFrom( c )
-	kv , created , set_err := models.SetKV( handlers.store( c ) , user.ID , key , value , kvWriter( c ) , handlers.kvLimits() )
+func ( handlers *Handlers ) setKV( c fiber.Ctx , key string , value []byte , expect *uint64 ) ( reply *kvSetReply , err error ) {
+	kv , created , set_err := models.SetKV( handlers.store( c ) , security.UserFrom( c ).ID , key , value , kvWriter( c ) , handlers.kvLimits() , expect )
 	if set_err != nil {
 		err = kvRefusal( set_err )
 		return
 	}
-	handlers.audit( c , logs.KindAdmin , "value set" , fiber.Map{ "key": kv.Key , "size": len( kv.Value ) , "created": created } )
-	handlers.Webhooks.EmitAs( handlers.store( c ) , webhookActor( c ) , models.EventKVSet , map[string]any{ "user_id": user.ID , "key": kv.Key , "size": len( kv.Value ) , "created": created } )
+	reply = handlers.kvWritten( c , "value set" , kv , created )
+	return
+}
+
+// appendKV is every append, from either door.
+func ( handlers *Handlers ) appendKV( c fiber.Ctx , key string , text []byte , expect *uint64 ) ( reply *kvSetReply , err error ) {
+	kv , created , append_err := models.AppendKV( handlers.store( c ) , security.UserFrom( c ).ID , key , text , kvWriter( c ) , handlers.kvLimits() , expect )
+	if append_err != nil {
+		err = kvRefusal( append_err )
+		return
+	}
+	reply = handlers.kvWritten( c , "value appended to" , kv , created )
+	return
+}
+
+// kvWritten logs a write, tells the webhooks, and is its reply. The text
+// itself goes to neither.
+func ( handlers *Handlers ) kvWritten( c fiber.Ctx , action string , kv *models.KV , created bool ) ( reply *kvSetReply ) {
+	handlers.audit( c , logs.KindAdmin , action , fiber.Map{ "key": kv.Key , "size": len( kv.Value ) , "created": created } )
+	handlers.Webhooks.EmitAs( handlers.store( c ) , webhookActor( c ) , models.EventKVSet , map[string]any{ "user_id": kv.UserID , "key": kv.Key , "size": len( kv.Value ) , "created": created } )
 	reply = &kvSetReply{ Ok: true , kvRow: newKVRow( kv ) , Created: created }
 	return
 }
@@ -140,17 +183,38 @@ func ( handlers *Handlers ) deleteKV( c fiber.Ctx , key string ) ( reply *okRepl
 // The curl door: raw text in, raw text out
 // ---------------------------------------------------------------------------
 
+type getKVRequest struct {
+	kvKeyPath
+	kvTail
+}
+
+// putRawKVRequest is kvExpect in the query: the body is the value.
+type putRawKVRequest struct {
+	kvKeyPath
+	IfRevision *uint64 `json:"if_revision,omitempty" query:"if_revision" jsonschema:"minimum=0" jsonschema_description:"Write only if the value is still at this revision, the X-Revision of the GET; 409 if it is not. 0: only if there is no such key." error:"if_revision must be a revision, or 0"`
+}
+
+type postRawKVRequest struct {
+	putRawKVRequest
+	Append bool `json:"append,omitempty" query:"append" jsonschema_description:"true adds the body to the end of the value instead of replacing it." error:"append must be true or false"`
+}
+
+// kvRevisionHeader carries the revision where the body is the bare value.
+const kvRevisionHeader = "X-Revision"
+
 // getRawKV answers the value itself, byte for byte as it was set, so
 // `curl ... > file` gives back exactly what went in.
 //
 // @route("GET /api/kv/{key}", summary="Get a value as plain text",
 //     tag="Store", feature="kv", reply_type="text/plain",
 //     description="The value stored under key, exactly as it was set, as text/plain. A key that is not "
-//         "there is a 404 (JSON, like every refusal).",
+//         "there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. "
+//         "tail_lines or tail_bytes reads only the end.",
 //     reply_description="The value",
 //     mcp_http="The plain-text door for curl. Agents use kv_get, which answers the same value in JSON.",
 // )
-func ( handlers *Handlers ) getRawKV( c fiber.Ctx , in *kvKeyPath ) ( err error ) {
+func ( handlers *Handlers ) getRawKV( c fiber.Ctx , in *getKVRequest ) ( err error ) {
+	if err = in.check(); err != nil { return }
 	kv , get_err := models.GetKV( handlers.store( c ) , security.UserFrom( c ).ID , in.Key )
 	if get_err != nil {
 		err = kvRefusal( get_err )
@@ -158,7 +222,9 @@ func ( handlers *Handlers ) getRawKV( c fiber.Ctx , in *kvKeyPath ) ( err error 
 	}
 	c.Set( fiber.HeaderContentType , fiber.MIMETextPlainCharsetUTF8 )
 	c.Set( fiber.HeaderCacheControl , "private, no-store" )
-	err = c.SendString( kv.Value )
+	c.Set( kvRevisionHeader , strconv.FormatUint( kv.CurrentRevision() , 10 ) )
+	tail , _ := models.TailKV( kv.Value , in.TailLines , in.TailBytes )
+	err = c.SendString( tail )
 	return
 }
 
@@ -170,11 +236,12 @@ const kvRawSetDescription = "The raw body is the value: UTF-8 text, up to kv.max
 // @route("PUT /api/kv/{key}", summary="Set a value from plain text",
 //     tag="Store", feature="kv", body_type="text/plain", errors=(409, 413),
 //     description="Store the raw body under key, creating it or replacing what is there. "
-//         "Same as POST to the same address. 409 once the account keeps kv.max_keys_per_account keys.",
+//         "Same as POST to the same address. 409 once the account keeps kv.max_keys_per_account keys, or when "
+//         "if_revision is not the value's revision any more.",
 //     mcp_http="The plain-text door for curl. Agents use kv_set, which takes the value in JSON.",
 // )
-func ( handlers *Handlers ) putRawKV( c fiber.Ctx , in *kvKeyPath ) ( reply *kvSetReply , err error ) {
-	reply , err = handlers.setKV( c , in.Key , c.Body() )
+func ( handlers *Handlers ) putRawKV( c fiber.Ctx , in *putRawKVRequest ) ( reply *kvSetReply , err error ) {
+	reply , err = handlers.setKV( c , in.Key , c.Body() , in.IfRevision )
 	return
 }
 
@@ -183,11 +250,16 @@ func ( handlers *Handlers ) putRawKV( c fiber.Ctx , in *kvKeyPath ) ( reply *kvS
 // @route("POST /api/kv/{key}", summary="Set a value from plain text (POST)",
 //     tag="Store", feature="kv", body_type="text/plain", errors=(409, 413),
 //     description="Store the raw body under key, creating it or replacing what is there. "
-//         "Same as PUT to the same address. 409 once the account keeps kv.max_keys_per_account keys.",
+//         "Same as PUT to the same address, except that append=true adds the body to the end instead. 409 once "
+//         "the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
 //     mcp_http="The plain-text door for curl. Agents use kv_set, which takes the value in JSON.",
 // )
-func ( handlers *Handlers ) postRawKV( c fiber.Ctx , in *kvKeyPath ) ( reply *kvSetReply , err error ) {
-	reply , err = handlers.setKV( c , in.Key , c.Body() )
+func ( handlers *Handlers ) postRawKV( c fiber.Ctx , in *postRawKVRequest ) ( reply *kvSetReply , err error ) {
+	if in.Append {
+		reply , err = handlers.appendKV( c , in.Key , c.Body() , in.IfRevision )
+		return
+	}
+	reply , err = handlers.setKV( c , in.Key , c.Body() , in.IfRevision )
 	return
 }
 
@@ -239,32 +311,184 @@ func ( handlers *Handlers ) listKV( c fiber.Ctx , in *listKVRequest ) ( reply *l
 
 // @route("GET /api/store/{key}", summary="Get a value",
 //     tag="Store", feature="kv",
-//     description="The value stored under key, with its size and when it was made and last set.",
+//     description="The value stored under key, with its size, its revision and when it was made and last set. "
+//         "tail_lines or tail_bytes reads only the end of it.",
 //     mcp="kv_get", read_only=True, enabled=handlers.kvOn,
 // )
-func ( handlers *Handlers ) getKV( c fiber.Ctx , in *kvKeyPath ) ( reply *kvValueReply , err error ) {
+func ( handlers *Handlers ) getKV( c fiber.Ctx , in *getKVRequest ) ( reply *kvValueReply , err error ) {
+	if err = in.check(); err != nil { return }
 	kv , get_err := models.GetKV( handlers.store( c ) , security.UserFrom( c ).ID , in.Key )
 	if get_err != nil {
 		err = kvRefusal( get_err )
 		return
 	}
 	reply = newKVValueReply( kv )
+	reply.Value , reply.Partial = models.TailKV( kv.Value , in.TailLines , in.TailBytes )
 	return
 }
 
 type setKVRequest struct {
 	kvKeyPath
+	kvExpect
 	Value string `json:"value" jsonschema_description:"The text to store, up to kv.max_value_bytes bytes. May be empty." error:"value must be a string"`
 }
 
 // @route("POST /api/store/{key}", summary="Set a value",
 //     tag="Store", feature="kv", errors=(409, 413),
 //     description="Store value under key, creating it or replacing what is there. 409 once the account keeps "
-//         "kv.max_keys_per_account keys; 413 for a value over kv.max_value_bytes.",
+//         "kv.max_keys_per_account keys, or when if_revision is not the value's revision any more (the reply's "
+//         "revision is the one it is at); 413 for a value over kv.max_value_bytes. The value replaced is kept as a "
+//         "version.",
 //     mcp="kv_set", enabled=handlers.kvOn,
 // )
 func ( handlers *Handlers ) postKV( c fiber.Ctx , in *setKVRequest ) ( reply *kvSetReply , err error ) {
-	reply , err = handlers.setKV( c , in.Key , []byte( in.Value ) )
+	reply , err = handlers.setKV( c , in.Key , []byte( in.Value ) , in.IfRevision )
+	return
+}
+
+type appendKVRequest struct {
+	kvKeyPath
+	kvExpect
+	Value string `json:"value" jsonschema_description:"The text to add, exactly as given: start or end it with a newline if it is a line." error:"value must be a string"`
+}
+
+// @route("POST /api/store/{key}/append", summary="Append to a value",
+//     tag="Store", feature="kv", errors=(409, 413),
+//     description="Add text to the end of the value stored under key, creating it when it is not there. Two "
+//         "appends at once both land. 413 when the whole value would be over kv.max_value_bytes. A run of appends "
+//         "keeps one version, the value before the first.",
+//     mcp="kv_append", enabled=handlers.kvOn,
+// )
+func ( handlers *Handlers ) postAppendKV( c fiber.Ctx , in *appendKVRequest ) ( reply *kvSetReply , err error ) {
+	reply , err = handlers.appendKV( c , in.Key , []byte( in.Value ) , in.IfRevision )
+	return
+}
+
+type replaceKVRequest struct {
+	kvKeyPath
+	kvExpect
+	Find    string `json:"find" jsonschema:"minLength=1" jsonschema_description:"The exact text to look for, case and spaces included. Not a pattern." error:"find is the text to look for, and may not be empty"`
+	Replace string `json:"replace" jsonschema_description:"What to put in its place. Empty removes it." error:"replace must be a string"`
+	All     bool   `json:"all,omitempty" jsonschema_description:"Replace every match. Left out, more than one match is refused."`
+}
+
+type kvReplaceReply struct {
+	Ok bool `json:"ok"`
+	kvRow
+	Replaced int `json:"replaced" jsonschema_description:"How many matches were replaced."`
+}
+
+// @route("POST /api/store/{key}/replace", summary="Find and replace in a value",
+//     tag="Store", feature="kv", errors=(409, 413),
+//     description="Replace find with replace inside the value stored under key, without sending the rest of it. "
+//         "409 when the text is not there, or is there more than once (the reply's matches says how often) and all "
+//         "is not set. The value before is kept as a version.",
+//     mcp="kv_replace", enabled=handlers.kvOn,
+// )
+func ( handlers *Handlers ) replaceKV( c fiber.Ctx , in *replaceKVRequest ) ( reply *kvReplaceReply , err error ) {
+	kv , replaced , replace_err := models.ReplaceKV( handlers.store( c ) , security.UserFrom( c ).ID , in.Key , in.Find , in.Replace , in.All , kvWriter( c ) , handlers.kvLimits() , in.IfRevision )
+	if replace_err != nil {
+		err = kvRefusal( replace_err )
+		return
+	}
+	written := handlers.kvWritten( c , "value edited" , kv , false )
+	reply = &kvReplaceReply{ Ok: true , kvRow: written.kvRow , Replaced: replaced }
+	return
+}
+
+// kvVersionRow is a version's details without its value, for the list.
+type kvVersionRow struct {
+	Revision  uint64    `json:"revision"`
+	Size      int       `json:"size" jsonschema_description:"The value's length in bytes."`
+	UpdatedAt time.Time `json:"updated_at" jsonschema_description:"When this version was written."`
+	UpdatedBy string    `json:"updated_by,omitempty" jsonschema_description:"How it was written: browser, or key <name>."`
+}
+
+func ( kvVersionRow ) APIName() ( name string ) { name = "StoredVersionInfo"; return }
+
+func newKVVersionRow( version *models.KVVersion ) ( row kvVersionRow ) {
+	row = kvVersionRow{ Revision: version.Revision , Size: len( version.Value ) , UpdatedAt: version.UpdatedAt , UpdatedBy: version.UpdatedBy }
+	return
+}
+
+type listKVVersionsRequest struct {
+	kvKeyPath
+	Page
+}
+
+type listKVVersionsReply struct {
+	Versions []kvVersionRow `json:"versions"`
+	Paged
+}
+
+// @route("GET /api/store/{key}/history", summary="List a value's versions",
+//     tag="Store", feature="kv",
+//     description="The earlier values of key, newest first, without their text. The value as it is now is not among "
+//         "them. The last kv.max_versions_per_key are kept, and go when the key is deleted for good.",
+//     mcp="kv_history", read_only=True, enabled=handlers.kvOn,
+// )
+func ( handlers *Handlers ) listKVVersions( c fiber.Ctx , in *listKVVersionsRequest ) ( reply *listKVVersionsReply , err error ) {
+	versions , list_err := models.ListKVVersions( handlers.store( c ) , security.UserFrom( c ).ID , in.Key )
+	if list_err != nil {
+		err = kvRefusal( list_err )
+		return
+	}
+	rows := make( []kvVersionRow , 0 , len( versions ) )
+	for index := range versions {
+		rows = append( rows , newKVVersionRow( &versions[ index ] ) )
+	}
+	reply = &listKVVersionsReply{}
+	reply.Versions , reply.Paged = cutPage( rows , in.Page )
+	return
+}
+
+type kvVersionPath struct {
+	kvKeyPath
+	Revision uint64 `json:"revision" path:"revision" jsonschema:"minimum=1" jsonschema_description:"The version's revision, from the key's history." error:"invalid revision"`
+}
+
+type kvVersionReply struct {
+	Key string `json:"key"`
+	kvVersionRow
+	Value string `json:"value"`
+}
+
+func ( kvVersionReply ) APIName() ( name string ) { name = "StoredVersion"; return }
+
+// @route("GET /api/store/{key}/history/{revision}", summary="Get a version of a value",
+//     tag="Store", feature="kv",
+//     description="One earlier value of key, with its text.",
+//     mcp="kv_version", read_only=True, enabled=handlers.kvOn,
+// )
+func ( handlers *Handlers ) getKVVersion( c fiber.Ctx , in *kvVersionPath ) ( reply *kvVersionReply , err error ) {
+	version , get_err := models.GetKVVersion( handlers.store( c ) , security.UserFrom( c ).ID , in.Key , in.Revision )
+	if get_err != nil {
+		err = kvRefusal( get_err )
+		return
+	}
+	reply = &kvVersionReply{ Key: version.Key , kvVersionRow: newKVVersionRow( version ) , Value: version.Value }
+	return
+}
+
+type restoreKVVersionRequest struct {
+	kvVersionPath
+	kvExpect
+}
+
+// @route("POST /api/store/{key}/history/{revision}/restore", summary="Restore a version of a value",
+//     tag="Store", feature="kv", errors=(409, 413),
+//     description="Set key back to an earlier value. The value it replaces is kept as a version, so this can be "
+//         "undone the same way.",
+//     mcp="kv_restore_version", enabled=handlers.kvOn,
+// )
+func ( handlers *Handlers ) restoreKVVersion( c fiber.Ctx , in *restoreKVVersionRequest ) ( reply *kvValueReply , err error ) {
+	kv , restore_err := models.RestoreKVVersion( handlers.store( c ) , security.UserFrom( c ).ID , in.Key , in.Revision , kvWriter( c ) , handlers.kvLimits() , in.IfRevision )
+	if restore_err != nil {
+		err = kvRefusal( restore_err )
+		return
+	}
+	handlers.kvWritten( c , "value version restored" , kv , false )
+	reply = newKVValueReply( kv )
 	return
 }
 

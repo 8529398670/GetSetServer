@@ -720,6 +720,17 @@
                   <textarea id="store-value" class="form-control font-monospace" name="value" rows="8" spellcheck="false"></textarea>
                   <div id="store-value-info" class="form-text"></div>
                 </div>
+                <!-- The value changed after it was loaded here: nothing was
+                     saved, and what was typed is still above. -->
+                <div class="col-12" id="store-conflict" hidden>
+                  <div class="alert alert-warning mb-0" role="alert">
+                    <p id="store-conflict-text"></p>
+                    <div class="d-flex flex-wrap gap-2">
+                      <button id="store-conflict-load" type="button" class="btn btn-sm btn-primary" data-i18n="store.conflict_load"></button>
+                      <button id="store-conflict-overwrite" type="button" class="btn btn-sm btn-outline-danger" data-i18n="store.conflict_overwrite"></button>
+                    </div>
+                  </div>
+                </div>
                 <div class="col-12 d-flex flex-wrap gap-2">
                   <button type="submit" class="btn btn-primary" data-i18n="store.save_button"></button>
                   <button id="store-new" type="button" class="btn btn-outline-secondary" data-i18n="store.new_button"></button>
@@ -750,6 +761,34 @@
                 </table>
               </div>
               <p id="store-empty" class="text-body-secondary mb-0" data-i18n="store.empty" hidden></p>
+            </div>
+          </section>
+
+          <!-- One key's earlier values, from a row's History button. -->
+          <section class="card" id="store-history-card" data-no-track hidden>
+            <div class="card-body">
+              <div class="d-flex justify-content-between align-items-start gap-2">
+                <h3 id="store-history-heading" class="card-title text-break"></h3>
+                <button id="store-history-close" type="button" class="btn-close" data-i18n-attr="aria-label:nav.close"></button>
+              </div>
+              <div id="store-history-list" class="table-responsive">
+                <table id="store-history-table" class="table table-hover align-middle">
+                  <thead>
+                    <tr>
+                      <th scope="col" data-i18n="store.table_updated"></th>
+                      <th scope="col" data-i18n="store.table_size"></th>
+                      <th scope="col" data-i18n="store.history_by"></th>
+                      <th scope="col" data-i18n="store.table_actions"></th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <p id="store-history-empty" class="text-body-secondary mb-0" data-i18n="store.history_empty" hidden></p>
+              <div id="store-version" class="mt-3" hidden>
+                <h4 id="store-version-heading" class="fs-6"></h4>
+                <pre class="mcp-snippet"><code id="store-version-value"></code></pre>
+              </div>
             </div>
           </section>
 

@@ -20,7 +20,7 @@ import (
 func newKVFixture( t *testing.T ) ( fixture *authFixture , admin_key string , user_key string ) {
 	t.Helper()
 	fixture = newAuthFixture( t )
-	fixture.cfg.KV = config.KVConfig{ Enabled: true , MaxValueBytes: 4096 , MaxKeysPerAccount: 100 }
+	fixture.cfg.KV = config.KVConfig{ Enabled: true , MaxValueBytes: 4096 , MaxKeysPerAccount: 100 , MaxVersionsPerKey: 5 }
 	var err error
 	if admin_key , _ , err = models.IssueAPIKey( fixture.store , fixture.owner.ID , "admin" , models.RoleAdmin , time.Hour ); err != nil { t.Fatal( err ) }
 	if user_key , _ , err = models.IssueAPIKey( fixture.store , fixture.alice.ID , "alice" , models.RoleUser , time.Hour ); err != nil { t.Fatal( err ) }

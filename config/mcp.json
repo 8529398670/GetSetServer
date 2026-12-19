@@ -2714,6 +2714,48 @@
     {
       "adminOnly": false,
       "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Append to a value"
+      },
+      "description": "Add text to the end of the value stored under key, creating it when it is not there. Two appends at once both land. 413 when the whole value would be over kv.max_value_bytes. A run of appends keeps one version, the value before the first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "if_revision": {
+            "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._~:@-]+$",
+            "type": "string"
+          },
+          "value": {
+            "description": "The text to add, exactly as given: start or end it with a newline if it is a line.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
+      "name": "kv_append",
+      "route": "POST /api/store/{key}/append",
+      "title": "Append to a value"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
         "destructiveHint": true,
         "openWorldHint": false,
         "readOnlyHint": false,
@@ -2798,7 +2840,7 @@
         "readOnlyHint": true,
         "title": "Get a value"
       },
-      "description": "The value stored under key, with its size and when it was made and last set.",
+      "description": "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2808,6 +2850,16 @@
             "minLength": 1,
             "pattern": "^[A-Za-z0-9._~:@-]+$",
             "type": "string"
+          },
+          "tail_bytes": {
+            "description": "Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tail_lines": {
+            "description": "Only the last this many lines.",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -2818,6 +2870,47 @@
       "name": "kv_get",
       "route": "GET /api/store/{key}",
       "title": "Get a value"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List a value's versions"
+      },
+      "description": "The earlier values of key, newest first, without their text. The value as it is now is not among them. The last kv.max_versions_per_key are kept, and go when the key is deleted for good.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._~:@-]+$",
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "description": "Rows to return. Default 200.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "description": "Rows to skip: the next value of the previous page.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "kv_history",
+      "route": "GET /api/store/{key}/history",
+      "title": "List a value's versions"
     },
     {
       "adminOnly": false,
@@ -2877,6 +2970,58 @@
       "name": "kv_list",
       "route": "GET /api/store",
       "title": "List your keys"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Find and replace in a value"
+      },
+      "description": "Replace find with replace inside the value stored under key, without sending the rest of it. 409 when the text is not there, or is there more than once (the reply's matches says how often) and all is not set. The value before is kept as a version.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "description": "Replace every match. Left out, more than one match is refused.",
+            "type": "boolean"
+          },
+          "find": {
+            "description": "The exact text to look for, case and spaces included. Not a pattern.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "if_revision": {
+            "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._~:@-]+$",
+            "type": "string"
+          },
+          "replace": {
+            "description": "What to put in its place. Empty removes it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "find",
+          "key",
+          "replace"
+        ],
+        "type": "object"
+      },
+      "name": "kv_replace",
+      "route": "POST /api/store/{key}/replace",
+      "title": "Find and replace in a value"
     },
     {
       "adminOnly": false,
@@ -2963,12 +3108,63 @@
         "destructiveHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
-        "title": "Set a value"
+        "title": "Restore a version of a value"
       },
-      "description": "Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys; 413 for a value over kv.max_value_bytes.",
+      "description": "Set key back to an earlier value. The value it replaces is kept as a version, so this can be undone the same way.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "if_revision": {
+            "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._~:@-]+$",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The version's revision, from the key's history.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "name": "kv_restore_version",
+      "route": "POST /api/store/{key}/history/{revision}/restore",
+      "title": "Restore a version of a value"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Set a value"
+      },
+      "description": "Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more (the reply's revision is the one it is at); 413 for a value over kv.max_value_bytes. The value replaced is kept as a version.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "if_revision": {
+            "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "key": {
             "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
             "maxLength": 200,
@@ -2990,6 +3186,41 @@
       "name": "kv_set",
       "route": "POST /api/store/{key}",
       "title": "Set a value"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get a version of a value"
+      },
+      "description": "One earlier value of key, with its text.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._~:@-]+$",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The version's revision, from the key's history.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "name": "kv_version",
+      "route": "GET /api/store/{key}/history/{revision}",
+      "title": "Get a version of a value"
     },
     {
       "adminOnly": false,

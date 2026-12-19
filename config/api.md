@@ -4781,7 +4781,12 @@ The disk, and each instance's share
 | GET | [`/api/store`](#get-apistore) | List your keys | browser session or API key, anyone signed in |
 | GET | [`/api/store/{key}`](#get-apistorekey) | Get a value | browser session or API key, anyone signed in |
 | POST | [`/api/store/{key}`](#post-apistorekey) | Set a value | browser session or API key, anyone signed in |
+| POST | [`/api/store/{key}/append`](#post-apistorekeyappend) | Append to a value | browser session or API key, anyone signed in |
 | POST | [`/api/store/{key}/delete`](#post-apistorekeydelete) | Delete a value | browser session or API key, anyone signed in |
+| GET | [`/api/store/{key}/history`](#get-apistorekeyhistory) | List a value's versions | browser session or API key, anyone signed in |
+| GET | [`/api/store/{key}/history/{revision}`](#get-apistorekeyhistoryrevision) | Get a version of a value | browser session or API key, anyone signed in |
+| POST | [`/api/store/{key}/history/{revision}/restore`](#post-apistorekeyhistoryrevisionrestore) | Restore a version of a value | browser session or API key, anyone signed in |
+| POST | [`/api/store/{key}/replace`](#post-apistorekeyreplace) | Find and replace in a value | browser session or API key, anyone signed in |
 | POST | [`/api/store/{key}/restore`](#post-apistorekeyrestore) | Restore a deleted value | browser session or API key, anyone signed in |
 
 ### POST /api/admin/kv-url
@@ -4884,7 +4889,7 @@ Where an API key reaches the plain-text store: /api/kv/<key>, and, when this ins
 
 Get a value as plain text
 
-The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal).
+The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end.
 
 |  |  |
 |---|---|
@@ -4897,6 +4902,8 @@ The value stored under key, exactly as it was set, as text/plain. A key that is 
 | Name | In | Type | Required | Limits | Description |
 |---|---|---|---|---|---|
 | `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `tail_lines` | query | integer | no | at least 1 | Only the last this many lines. |
+| `tail_bytes` | query | integer | no | at least 1 | Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines. |
 
 **Reply 200**: The value
 
@@ -4906,7 +4913,7 @@ Text, as `text/plain`.
 
 Set a value from plain text (POST)
 
-Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address. 409 once the account keeps kv.max_keys_per_account keys.
+Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.
 
 |  |  |
 |---|---|
@@ -4919,6 +4926,8 @@ Store the raw body under key, creating it or replacing what is there. Same as PU
 | Name | In | Type | Required | Limits | Description |
 |---|---|---|---|---|---|
 | `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `if_revision` | query | integer or null | no | at least 0 | Write only if the value is still at this revision, the X-Revision of the GET; 409 if it is not. 0: only if there is no such key. |
+| `append` | query | boolean | no |  | true adds the body to the end of the value instead of replacing it. |
 | `X-CSRF-Token` | header | string | no |  | From GET /api/me. Browser sessions only. |
 
 **Request body**
@@ -4933,6 +4942,7 @@ Text, as `text/plain`.
 | `created_at` | string (date-time) | yes |  |  |
 | `key` | string | yes |  |  |
 | `ok` | boolean | yes |  |  |
+| `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
 | `size` | integer | yes |  | The value's length in bytes. |
 | `updated_at` | string (date-time) | yes |  |  |
 | `updated_by` | string | no |  | How the last write came in: browser, or key <name>. |
@@ -5002,7 +5012,7 @@ Your keys, a page at a time, without their values: key, size in bytes, and when 
 
 Get a value
 
-The value stored under key, with its size and when it was made and last set.
+The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.
 
 |  |  |
 |---|---|
@@ -5015,6 +5025,8 @@ The value stored under key, with its size and when it was made and last set.
 | Name | In | Type | Required | Limits | Description |
 |---|---|---|---|---|---|
 | `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `tail_lines` | query | integer | no | at least 1 | Only the last this many lines. |
+| `tail_bytes` | query | integer | no | at least 1 | Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines. |
 
 **Reply 200**: Success
 
@@ -5024,7 +5036,7 @@ The value stored under key, with its size and when it was made and last set.
 
 Set a value
 
-Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys; 413 for a value over kv.max_value_bytes.
+Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more (the reply's revision is the one it is at); 413 for a value over kv.max_value_bytes. The value replaced is kept as a version.
 
 |  |  |
 |---|---|
@@ -5043,6 +5055,7 @@ Store value under key, creating it or replacing what is there. 409 once the acco
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
 | `value` | string | yes |  | The text to store, up to kv.max_value_bytes bytes. May be empty. |
 
 **Reply 200**: Success
@@ -5053,6 +5066,46 @@ Store value under key, creating it or replacing what is there. 409 once the acco
 | `created_at` | string (date-time) | yes |  |  |
 | `key` | string | yes |  |  |
 | `ok` | boolean | yes |  |  |
+| `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
+| `size` | integer | yes |  | The value's length in bytes. |
+| `updated_at` | string (date-time) | yes |  |  |
+| `updated_by` | string | no |  | How the last write came in: browser, or key <name>. |
+
+### POST /api/store/{key}/append
+
+Append to a value
+
+Add text to the end of the value stored under key, creating it when it is not there. Two appends at once both land. 413 when the whole value would be over kv.max_value_bytes. A run of appends keeps one version, the value before the first.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`kv_append`](mcp.md#kv_append) |
+| Errors | 400, 401, 403, 404, 409, 413, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
+| `value` | string | yes |  | The text to add, exactly as given: start or end it with a newline if it is a line. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `created` | boolean | yes |  | True when the key was not there before. |
+| `created_at` | string (date-time) | yes |  |  |
+| `key` | string | yes |  |  |
+| `ok` | boolean | yes |  |  |
+| `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
 | `size` | integer | yes |  | The value's length in bytes. |
 | `updated_at` | string (date-time) | yes |  |  |
 | `updated_by` | string | no |  | How the last write came in: browser, or key <name>. |
@@ -5086,6 +5139,128 @@ Delete the value stored under key. It can be put back for ten minutes.
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `ok` | boolean | yes |  |  |
+
+### GET /api/store/{key}/history
+
+List a value's versions
+
+The earlier values of key, newest first, without their text. The value as it is now is not among them. The last kv.max_versions_per_key are kept, and go when the key is deleted for good.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`kv_history`](mcp.md#kv_history) |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `limit` | query | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
+| `offset` | query | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `next` | integer or null | yes |  | Offset of the next page, or null on the last one. |
+| `total` | integer | yes |  |  |
+| `versions` | array of [`StoredVersionInfo`](#storedversioninfo) | yes |  |  |
+
+### GET /api/store/{key}/history/{revision}
+
+Get a version of a value
+
+One earlier value of key, with its text.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`kv_version`](mcp.md#kv_version) |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `revision` | path | integer | yes | at least 1 | The version's revision, from the key's history. |
+
+**Reply 200**: Success
+
+[`StoredVersion`](#storedversion).
+
+### POST /api/store/{key}/history/{revision}/restore
+
+Restore a version of a value
+
+Set key back to an earlier value. The value it replaces is kept as a version, so this can be undone the same way.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`kv_restore_version`](mcp.md#kv_restore_version) |
+| Errors | 400, 401, 403, 404, 409, 413, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `revision` | path | integer | yes | at least 1 | The version's revision, from the key's history. |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
+
+**Reply 200**: Success
+
+[`StoredValue`](#storedvalue).
+
+### POST /api/store/{key}/replace
+
+Find and replace in a value
+
+Replace find with replace inside the value stored under key, without sending the rest of it. 409 when the text is not there, or is there more than once (the reply's matches says how often) and all is not set. The value before is kept as a version.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`kv_replace`](mcp.md#kv_replace) |
+| Errors | 400, 401, 403, 404, 409, 413, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `all` | boolean | no |  | Replace every match. Left out, more than one match is refused. |
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `find` | string | yes | at least 1 characters | The exact text to look for, case and spaces included. Not a pattern. |
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
+| `replace` | string | yes |  | What to put in its place. Empty removes it. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |  |
+| `key` | string | yes |  |  |
+| `ok` | boolean | yes |  |  |
+| `replaced` | integer | yes |  | How many matches were replaced. |
+| `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
+| `size` | integer | yes |  | The value's length in bytes. |
+| `updated_at` | string (date-time) | yes |  |  |
+| `updated_by` | string | no |  | How the last write came in: browser, or key <name>. |
 
 ### POST /api/store/{key}/restore
 
@@ -5577,6 +5752,8 @@ One of these:
 |---|---|---|---|---|
 | `created_at` | string (date-time) | yes |  |  |
 | `key` | string | yes |  |  |
+| `partial` | boolean | no |  | True when value is only the end of it, as tail_lines or tail_bytes asked. size is always the whole value's. |
+| `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
 | `size` | integer | yes |  | The value's length in bytes. |
 | `updated_at` | string (date-time) | yes |  |  |
 | `updated_by` | string | no |  | How the last write came in: browser, or key <name>. |
@@ -5588,9 +5765,30 @@ One of these:
 |---|---|---|---|---|
 | `created_at` | string (date-time) | yes |  |  |
 | `key` | string | yes |  |  |
+| `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
 | `size` | integer | yes |  | The value's length in bytes. |
 | `updated_at` | string (date-time) | yes |  |  |
 | `updated_by` | string | no |  | How the last write came in: browser, or key <name>. |
+
+### StoredVersion
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `key` | string | yes |  |  |
+| `revision` | integer | yes |  |  |
+| `size` | integer | yes |  | The value's length in bytes. |
+| `updated_at` | string (date-time) | yes |  | When this version was written. |
+| `updated_by` | string | no |  | How it was written: browser, or key <name>. |
+| `value` | string | yes |  |  |
+
+### StoredVersionInfo
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `revision` | integer | yes |  |  |
+| `size` | integer | yes |  | The value's length in bytes. |
+| `updated_at` | string (date-time) | yes |  | When this version was written. |
+| `updated_by` | string | no |  | How it was written: browser, or key <name>. |
 
 ### Theme
 

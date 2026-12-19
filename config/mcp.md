@@ -71,13 +71,18 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`files_restore_bulk`](#files_restore_bulk) | [`POST /api/bulk/files/restore`](api.md#post-apibulkfilesrestore) | any key | Restore a deleted file, for many at once |
 | [`files_start_upload`](#files_start_upload) | [`POST /api/files`](api.md#post-apifiles) | any key | Start uploading a file |
 | [`kv_address`](#kv_address) | [`GET /api/kv-url`](api.md#get-apikv-url) | any key | The store's address |
+| [`kv_append`](#kv_append) | [`POST /api/store/{key}/append`](api.md#post-apistorekeyappend) | any key | Append to a value |
 | [`kv_delete`](#kv_delete) | [`POST /api/store/{key}/delete`](api.md#post-apistorekeydelete) | any key | Delete a value |
 | [`kv_delete_bulk`](#kv_delete_bulk) | [`POST /api/bulk/store/delete`](api.md#post-apibulkstoredelete) | any key | Delete a value, for many at once |
 | [`kv_get`](#kv_get) | [`GET /api/store/{key}`](api.md#get-apistorekey) | any key | Get a value |
+| [`kv_history`](#kv_history) | [`GET /api/store/{key}/history`](api.md#get-apistorekeyhistory) | any key | List a value's versions |
 | [`kv_list`](#kv_list) | [`GET /api/store`](api.md#get-apistore) | any key | List your keys |
+| [`kv_replace`](#kv_replace) | [`POST /api/store/{key}/replace`](api.md#post-apistorekeyreplace) | any key | Find and replace in a value |
 | [`kv_restore`](#kv_restore) | [`POST /api/store/{key}/restore`](api.md#post-apistorekeyrestore) | any key | Restore a deleted value |
 | [`kv_restore_bulk`](#kv_restore_bulk) | [`POST /api/bulk/store/restore`](api.md#post-apibulkstorerestore) | any key | Restore a deleted value, for many at once |
+| [`kv_restore_version`](#kv_restore_version) | [`POST /api/store/{key}/history/{revision}/restore`](api.md#post-apistorekeyhistoryrevisionrestore) | any key | Restore a version of a value |
 | [`kv_set`](#kv_set) | [`POST /api/store/{key}`](api.md#post-apistorekey) | any key | Set a value |
+| [`kv_version`](#kv_version) | [`GET /api/store/{key}/history/{revision}`](api.md#get-apistorekeyhistoryrevision) | any key | Get a version of a value |
 | [`label_my_session`](#label_my_session) | [`POST /api/account/sessions/{session_id}/label`](api.md#post-apiaccountsessionssession_idlabel) | any key | Name one of your devices |
 | [`list_my_sessions`](#list_my_sessions) | [`GET /api/account/sessions`](api.md#get-apiaccountsessions) | any key | Your signed-in devices |
 | [`list_team`](#list_team) | [`GET /api/team`](api.md#get-apiteam) | any key | List team |
@@ -1176,6 +1181,24 @@ Where an API key reaches the plain-text store: /api/kv/<key>, and, when this ins
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 
+## kv_append
+
+Add text to the end of the value stored under key, creating it when it is not there. Two appends at once both land. 413 when the whole value would be over kv.max_value_bytes. A run of appends keeps one version, the value before the first.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/store/{key}/append`](api.md#post-apistorekeyappend) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
+| `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `value` | string | yes |  | The text to add, exactly as given: start or end it with a newline if it is a line. |
+
 ## kv_delete
 
 Delete the value stored under key. It can be put back for ten minutes. kv_restore brings it back.
@@ -1212,7 +1235,7 @@ Runs kv_delete once per item: items holds each call's arguments, shared the argu
 
 ## kv_get
 
-The value stored under key, with its size and when it was made and last set.
+The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.
 
 |  |  |
 |---|---|
@@ -1225,6 +1248,26 @@ The value stored under key, with its size and when it was made and last set.
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `tail_bytes` | integer | no | at least 1 | Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines. |
+| `tail_lines` | integer | no | at least 1 | Only the last this many lines. |
+
+## kv_history
+
+The earlier values of key, newest first, without their text. The value as it is now is not among them. The last kv.max_versions_per_key are kept, and go when the key is deleted for good.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/store/{key}/history`](api.md#get-apistorekeyhistory) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `limit` | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
+| `offset` | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
 
 ## kv_list
 
@@ -1246,6 +1289,26 @@ Your keys, a page at a time, without their values: key, size in bytes, and when 
 | `prefix` | string | no | at most 200 characters | Keep keys that start with this. |
 | `q` | string | no | at most 200 characters | Keep keys that contain this, in any case. |
 | `sort` | string | no | one of `key`, `size`, `updated_at`, `created_at` | Field to sort the whole list by. Default key. |
+
+## kv_replace
+
+Replace find with replace inside the value stored under key, without sending the rest of it. 409 when the text is not there, or is there more than once (the reply's matches says how often) and all is not set. The value before is kept as a version.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/store/{key}/replace`](api.md#post-apistorekeyreplace) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `all` | boolean | no |  | Replace every match. Left out, more than one match is refused. |
+| `find` | string | yes | at least 1 characters | The exact text to look for, case and spaces included. Not a pattern. |
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
+| `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `replace` | string | yes |  | What to put in its place. Empty removes it. |
 
 ## kv_restore
 
@@ -1281,9 +1344,27 @@ Runs kv_restore once per item: items holds each call's arguments, shared the arg
 | `items[].key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
 | `shared` | object | no |  | Fields every item gets, unless the item sets its own. |
 
+## kv_restore_version
+
+Set key back to an earlier value. The value it replaces is kept as a version, so this can be undone the same way.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/store/{key}/history/{revision}/restore`](api.md#post-apistorekeyhistoryrevisionrestore) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
+| `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `revision` | integer | yes | at least 1 | The version's revision, from the key's history. |
+
 ## kv_set
 
-Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys; 413 for a value over kv.max_value_bytes.
+Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more (the reply's revision is the one it is at); 413 for a value over kv.max_value_bytes. The value replaced is kept as a version.
 
 |  |  |
 |---|---|
@@ -1295,8 +1376,26 @@ Store value under key, creating it or replacing what is there. 409 once the acco
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
 | `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
 | `value` | string | yes |  | The text to store, up to kv.max_value_bytes bytes. May be empty. |
+
+## kv_version
+
+One earlier value of key, with its text.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/store/{key}/history/{revision}`](api.md#get-apistorekeyhistoryrevision) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `revision` | integer | yes | at least 1 | The version's revision, from the key's history. |
 
 ## label_my_session
 

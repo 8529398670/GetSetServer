@@ -904,7 +904,7 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.deleteRawKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.MountStream( app , "GET" , "/api/kv/{key}" , apidoc.Op{
 		Summary: "Get a value as plain text",
-		Description: "The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal).",
+		Description: "The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end.",
 		Tag: "Store",
 		Feature: "kv",
 		MCPHTTP: "The plain-text door for curl. Agents use kv_get, which answers the same value in JSON.",
@@ -914,7 +914,7 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.getRawKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "POST" , "/api/kv/{key}" , apidoc.Op{
 		Summary: "Set a value from plain text (POST)",
-		Description: "Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address. 409 once the account keeps kv.max_keys_per_account keys.",
+		Description: "Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
 		Tag: "Store",
 		Feature: "kv",
 		MCPHTTP: "The plain-text door for curl. Agents use kv_set, which takes the value in JSON.",
@@ -923,7 +923,7 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.postRawKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "PUT" , "/api/kv/{key}" , apidoc.Op{
 		Summary: "Set a value from plain text",
-		Description: "Store the raw body under key, creating it or replacing what is there. Same as POST to the same address. 409 once the account keeps kv.max_keys_per_account keys.",
+		Description: "Store the raw body under key, creating it or replacing what is there. Same as POST to the same address. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
 		Tag: "Store",
 		Feature: "kv",
 		MCPHTTP: "The plain-text door for curl. Agents use kv_set, which takes the value in JSON.",
@@ -1392,18 +1392,25 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.listKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "GET" , "/api/store/{key}" , apidoc.Op{
 		Summary: "Get a value",
-		Description: "The value stored under key, with its size and when it was made and last set.",
+		Description: "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.",
 		Tag: "Store",
 		Feature: "kv",
 		Errors: []int{ 400 , 401 , 404 },
 	} , handlers.getKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "POST" , "/api/store/{key}" , apidoc.Op{
 		Summary: "Set a value",
-		Description: "Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys; 413 for a value over kv.max_value_bytes.",
+		Description: "Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more (the reply's revision is the one it is at); 413 for a value over kv.max_value_bytes. The value replaced is kept as a version.",
 		Tag: "Store",
 		Feature: "kv",
 		Errors: []int{ 400 , 401 , 403 , 404 , 409 , 413 },
 	} , handlers.postKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/store/{key}/append" , apidoc.Op{
+		Summary: "Append to a value",
+		Description: "Add text to the end of the value stored under key, creating it when it is not there. Two appends at once both land. 413 when the whole value would be over kv.max_value_bytes. A run of appends keeps one version, the value before the first.",
+		Tag: "Store",
+		Feature: "kv",
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 , 413 },
+	} , handlers.postAppendKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "POST" , "/api/store/{key}/delete" , apidoc.Op{
 		Summary: "Delete a value",
 		Description: "Delete the value stored under key. It can be put back for ten minutes.",
@@ -1411,6 +1418,34 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Feature: "kv",
 		Errors: []int{ 400 , 401 , 403 , 404 },
 	} , handlers.deleteStoreKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "GET" , "/api/store/{key}/history" , apidoc.Op{
+		Summary: "List a value's versions",
+		Description: "The earlier values of key, newest first, without their text. The value as it is now is not among them. The last kv.max_versions_per_key are kept, and go when the key is deleted for good.",
+		Tag: "Store",
+		Feature: "kv",
+		Errors: []int{ 400 , 401 , 404 },
+	} , handlers.listKVVersions , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "GET" , "/api/store/{key}/history/{revision}" , apidoc.Op{
+		Summary: "Get a version of a value",
+		Description: "One earlier value of key, with its text.",
+		Tag: "Store",
+		Feature: "kv",
+		Errors: []int{ 400 , 401 , 404 },
+	} , handlers.getKVVersion , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/store/{key}/history/{revision}/restore" , apidoc.Op{
+		Summary: "Restore a version of a value",
+		Description: "Set key back to an earlier value. The value it replaces is kept as a version, so this can be undone the same way.",
+		Tag: "Store",
+		Feature: "kv",
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 , 413 },
+	} , handlers.restoreKVVersion , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/store/{key}/replace" , apidoc.Op{
+		Summary: "Find and replace in a value",
+		Description: "Replace find with replace inside the value stored under key, without sending the rest of it. 409 when the text is not there, or is there more than once (the reply's matches says how often) and all is not set. The value before is kept as a version.",
+		Tag: "Store",
+		Feature: "kv",
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 , 413 },
+	} , handlers.replaceKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "POST" , "/api/store/{key}/restore" , apidoc.Op{
 		Summary: "Restore a deleted value",
 		Description: "Put back a value deleted in the last ten minutes. 404 when there is nothing deleted under key (or it was set again since); 409 when it was deleted too long ago.",
@@ -1870,6 +1905,12 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		ReadOnly: true,
 		Enabled: handlers.kvOn,
 	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/store/{key}/append" , handlers.postAppendKV , mcp.Tool{
+		Name: "kv_append",
+		Title: "Append to a value",
+		Description: "Add text to the end of the value stored under key, creating it when it is not there. Two appends at once both land. 413 when the whole value would be over kv.max_value_bytes. A run of appends keeps one version, the value before the first.",
+		Enabled: handlers.kvOn,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/store/{key}/delete" , handlers.deleteStoreKV , mcp.Tool{
 		Name: "kv_delete",
 		Title: "Delete a value",
@@ -1887,7 +1928,14 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 	server.Register( mcp.ForRoute( "GET /api/store/{key}" , handlers.getKV , mcp.Tool{
 		Name: "kv_get",
 		Title: "Get a value",
-		Description: "The value stored under key, with its size and when it was made and last set.",
+		Description: "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.",
+		ReadOnly: true,
+		Enabled: handlers.kvOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "GET /api/store/{key}/history" , handlers.listKVVersions , mcp.Tool{
+		Name: "kv_history",
+		Title: "List a value's versions",
+		Description: "The earlier values of key, newest first, without their text. The value as it is now is not among them. The last kv.max_versions_per_key are kept, and go when the key is deleted for good.",
 		ReadOnly: true,
 		Enabled: handlers.kvOn,
 	} , nil ) )
@@ -1896,6 +1944,12 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Title: "List your keys",
 		Description: "Your keys, a page at a time, without their values: key, size in bytes, and when each was made and last set. next is the offset of the following page, or null on the last one.",
 		ReadOnly: true,
+		Enabled: handlers.kvOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/store/{key}/replace" , handlers.replaceKV , mcp.Tool{
+		Name: "kv_replace",
+		Title: "Find and replace in a value",
+		Description: "Replace find with replace inside the value stored under key, without sending the rest of it. 409 when the text is not there, or is there more than once (the reply's matches says how often) and all is not set. The value before is kept as a version.",
 		Enabled: handlers.kvOn,
 	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/store/{key}/restore" , handlers.restoreKV , mcp.Tool{
@@ -1910,10 +1964,23 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Description: "Runs kv_restore once per item: items holds each call's arguments, shared the arguments they have in common (an item's own win). In order; one failing does not stop the rest, and the reply says how each went. At most 100 items.",
 		Enabled: handlers.kvOn,
 	} ) )
+	server.Register( mcp.ForRoute( "POST /api/store/{key}/history/{revision}/restore" , handlers.restoreKVVersion , mcp.Tool{
+		Name: "kv_restore_version",
+		Title: "Restore a version of a value",
+		Description: "Set key back to an earlier value. The value it replaces is kept as a version, so this can be undone the same way.",
+		Enabled: handlers.kvOn,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/store/{key}" , handlers.postKV , mcp.Tool{
 		Name: "kv_set",
 		Title: "Set a value",
-		Description: "Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys; 413 for a value over kv.max_value_bytes.",
+		Description: "Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more (the reply's revision is the one it is at); 413 for a value over kv.max_value_bytes. The value replaced is kept as a version.",
+		Enabled: handlers.kvOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "GET /api/store/{key}/history/{revision}" , handlers.getKVVersion , mcp.Tool{
+		Name: "kv_version",
+		Title: "Get a version of a value",
+		Description: "One earlier value of key, with its text.",
+		ReadOnly: true,
 		Enabled: handlers.kvOn,
 	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/account/sessions/{session_id}/label" , handlers.labelMySession , mcp.Tool{

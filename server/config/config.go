@@ -230,6 +230,7 @@ type KVSection struct {
 	Enabled           bool `yaml:"enabled"`
 	MaxValueBytes     int  `yaml:"max_value_bytes"`
 	MaxKeysPerAccount int  `yaml:"max_keys_per_account"`
+	MaxVersionsPerKey int  `yaml:"max_versions_per_key"`
 }
 
 type TransferSection struct {
@@ -522,6 +523,7 @@ type KVConfig struct {
 	Enabled           bool
 	MaxValueBytes     int
 	MaxKeysPerAccount int
+	MaxVersionsPerKey int
 }
 
 // TransferConfig is config.yaml's transfer section, resolved.
@@ -863,6 +865,7 @@ func ( file *File ) Validate() ( err error ) {
 	check( file.KV.MaxValueBytes > 0 , "kv.max_value_bytes must be positive" )
 	check( file.KV.MaxValueBytes <= server.BodyLimitBytes - 4096 , "kv.max_value_bytes must be at least 4096 bytes under server.body_limit_bytes (%d), so a set of the largest value still fits in one request" , server.BodyLimitBytes )
 	check( file.KV.MaxKeysPerAccount > 0 , "kv.max_keys_per_account must be positive" )
+	check( file.KV.MaxVersionsPerKey >= 0 , "kv.max_versions_per_key must be 0 (keep none) or more" )
 	check( file.Files.Enabled == false || server.BodyLimitBytes >= FileChunkBytes , "server.body_limit_bytes must be at least %d while files.enabled is on: that is the size of one piece of an upload" , FileChunkBytes )
 	check( file.Transfer.MaxBytes > 0 , "transfer.max_bytes must be positive" )
 	instances := file.Instances
@@ -1310,6 +1313,7 @@ func build( file *File , path string , paths Paths , secret_key string ) ( cfg *
 			Enabled:           file.KV.Enabled,
 			MaxValueBytes:     file.KV.MaxValueBytes,
 			MaxKeysPerAccount: file.KV.MaxKeysPerAccount,
+			MaxVersionsPerKey: file.KV.MaxVersionsPerKey,
 		},
 		Files: FilesConfig{
 			Enabled:           file.Files.Enabled,

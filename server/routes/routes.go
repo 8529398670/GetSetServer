@@ -152,6 +152,7 @@ func New( manager *instances.Manager , settings *config.Holder , guard *security
 func ( handlers *Handlers ) Register( app *fiber.App ) {
 	// Resolve the session once, before anything else looks at the request.
 	handlers.Guard.ShortKVPath = shortKVPath
+	models.KVMirrorVersions = func() ( limit int ) { return handlers.cfg().KV.MaxVersionsPerKey }
 	app.Use( handlers.Guard.LoadUser )
 	apidoc.CheckCSRF = handlers.Guard.CheckCSRF
 	apidoc.LogFailure = bulkFailure

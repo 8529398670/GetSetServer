@@ -136,6 +136,7 @@ fresh:
 undo:
   set_value: "value set"
   deleted_value: "value deleted"
+  restored_version: "version restored"
   undone: "Undone:"
   redone: "Redone:"
   nothing: ""
@@ -788,6 +789,17 @@ store:
   table_updated: "Last set"
   table_actions: "Actions"
   empty: "Nothing stored yet."
+  conflict: "{key} changed after you opened it, so nothing was saved. Your text is still here."
+  conflict_load: "Load the latest"
+  conflict_overwrite: "Save mine anyway"
+  history_button: "History"
+  history_heading: "Earlier versions of {key}"
+  history_by: "Set from"
+  history_view: "View"
+  history_restore: "Restore"
+  history_version: "As set on {when}"
+  history_restored: "Restored an earlier version of {key}."
+  history_empty: "No earlier versions yet. One is kept each time the value is replaced."
   edit_button: "Edit"
   delete_button: "Delete"
   curl_heading: "Use it from curl"
@@ -802,6 +814,16 @@ store:
 
     # Get it back, as plain text
     curl -H "Authorization: Bearer $KEY" {base}greeting
+
+    # Add to the end of it
+    echo 'one more line' | curl -H "Authorization: Bearer $KEY" --data-binary @- "{base}notes?append=true"
+
+    # Read only the last 20 lines (or ?tail_bytes=2000)
+    curl -H "Authorization: Bearer $KEY" "{base}notes?tail_lines=20"
+
+    # Save only if it has not changed: -i shows X-Revision, then send it back
+    curl -i -H "Authorization: Bearer $KEY" {base}greeting
+    curl -H "Authorization: Bearer $KEY" --data-binary 'hi' "{base}greeting?if_revision=12"
 
     # Delete it
     curl -H "Authorization: Bearer $KEY" -X DELETE {base}greeting

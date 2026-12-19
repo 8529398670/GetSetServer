@@ -1839,6 +1839,14 @@
           "key": {
             "type": "string"
           },
+          "partial": {
+            "description": "True when value is only the end of it, as tail_lines or tail_bytes asked. size is always the whole value's.",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Changes with every write. Send it back as if_revision to write only if nobody else has.",
+            "type": "integer"
+          },
           "size": {
             "description": "The value's length in bytes.",
             "type": "integer"
@@ -1858,6 +1866,7 @@
         "required": [
           "created_at",
           "key",
+          "revision",
           "size",
           "updated_at",
           "value"
@@ -1872,6 +1881,10 @@
           },
           "key": {
             "type": "string"
+          },
+          "revision": {
+            "description": "Changes with every write. Send it back as if_revision to write only if nobody else has.",
+            "type": "integer"
           },
           "size": {
             "description": "The value's length in bytes.",
@@ -1889,6 +1902,67 @@
         "required": [
           "created_at",
           "key",
+          "revision",
+          "size",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "StoredVersion": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "size": {
+            "description": "The value's length in bytes.",
+            "type": "integer"
+          },
+          "updated_at": {
+            "description": "When this version was written.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "description": "How it was written: browser, or key <name>.",
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "revision",
+          "size",
+          "updated_at",
+          "value"
+        ],
+        "type": "object"
+      },
+      "StoredVersionInfo": {
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "size": {
+            "description": "The value's length in bytes.",
+            "type": "integer"
+          },
+          "updated_at": {
+            "description": "When this version was written.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "description": "How it was written: browser, or key <name>.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
           "size",
           "updated_at"
         ],
@@ -13178,7 +13252,7 @@
         "x-mcp-http": "The curl door to the same delete as kv_delete, which agents use."
       },
       "get": {
-        "description": "The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal).",
+        "description": "The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end.",
         "operationId": "get_api_kv_key",
         "parameters": [
           {
@@ -13191,6 +13265,24 @@
               "minLength": 1,
               "pattern": "^[A-Za-z0-9._~:@-]+$",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the last this many lines.",
+            "in": "query",
+            "name": "tail_lines",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines.",
+            "in": "query",
+            "name": "tail_bytes",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -13236,7 +13328,7 @@
         "x-mcp-http": "The plain-text door for curl. Agents use kv_get, which answers the same value in JSON."
       },
       "post": {
-        "description": "Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address. 409 once the account keeps kv.max_keys_per_account keys.",
+        "description": "Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
         "operationId": "post_api_kv_key",
         "parameters": [
           {
@@ -13249,6 +13341,26 @@
               "minLength": 1,
               "pattern": "^[A-Za-z0-9._~:@-]+$",
               "type": "string"
+            }
+          },
+          {
+            "description": "Write only if the value is still at this revision, the X-Revision of the GET; 409 if it is not. 0: only if there is no such key.",
+            "in": "query",
+            "name": "if_revision",
+            "schema": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "true adds the body to the end of the value instead of replacing it.",
+            "in": "query",
+            "name": "append",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -13290,6 +13402,10 @@
                     "ok": {
                       "type": "boolean"
                     },
+                    "revision": {
+                      "description": "Changes with every write. Send it back as if_revision to write only if nobody else has.",
+                      "type": "integer"
+                    },
                     "size": {
                       "description": "The value's length in bytes.",
                       "type": "integer"
@@ -13308,6 +13424,7 @@
                     "created_at",
                     "key",
                     "ok",
+                    "revision",
                     "size",
                     "updated_at"
                   ],
@@ -17857,7 +17974,7 @@
     },
     "/api/store/{key}": {
       "get": {
-        "description": "The value stored under key, with its size and when it was made and last set.",
+        "description": "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.",
         "operationId": "get_api_store_key",
         "parameters": [
           {
@@ -17870,6 +17987,24 @@
               "minLength": 1,
               "pattern": "^[A-Za-z0-9._~:@-]+$",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the last this many lines.",
+            "in": "query",
+            "name": "tail_lines",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines.",
+            "in": "query",
+            "name": "tail_bytes",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -17914,7 +18049,7 @@
         ]
       },
       "post": {
-        "description": "Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys; 413 for a value over kv.max_value_bytes.",
+        "description": "Store value under key, creating it or replacing what is there. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more (the reply's revision is the one it is at); 413 for a value over kv.max_value_bytes. The value replaced is kept as a version.",
         "operationId": "post_api_store_key",
         "parameters": [
           {
@@ -17939,6 +18074,14 @@
                   "csrf_token": {
                     "description": "From GET /api/me. Browser sessions only.",
                     "type": "string"
+                  },
+                  "if_revision": {
+                    "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   },
                   "value": {
                     "description": "The text to store, up to kv.max_value_bytes bytes. May be empty.",
@@ -17974,6 +18117,10 @@
                     "ok": {
                       "type": "boolean"
                     },
+                    "revision": {
+                      "description": "Changes with every write. Send it back as if_revision to write only if nobody else has.",
+                      "type": "integer"
+                    },
                     "size": {
                       "description": "The value's length in bytes.",
                       "type": "integer"
@@ -17992,6 +18139,7 @@
                     "created_at",
                     "key",
                     "ok",
+                    "revision",
                     "size",
                     "updated_at"
                   ],
@@ -18035,6 +18183,148 @@
           }
         ],
         "summary": "Set a value",
+        "tags": [
+          "Store"
+        ]
+      },
+      "x-feature": "kv"
+    },
+    "/api/store/{key}/append": {
+      "post": {
+        "description": "Add text to the end of the value stored under key, creating it when it is not there. Two appends at once both land. 413 when the whole value would be over kv.max_value_bytes. A run of appends keeps one version, the value before the first.",
+        "operationId": "post_api_store_key_append",
+        "parameters": [
+          {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._~:@-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "if_revision": {
+                    "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "value": {
+                    "description": "The text to add, exactly as given: start or end it with a newline if it is a line.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created": {
+                      "description": "True when the key was not there before.",
+                      "type": "boolean"
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "revision": {
+                      "description": "Changes with every write. Send it back as if_revision to write only if nobody else has.",
+                      "type": "integer"
+                    },
+                    "size": {
+                      "description": "The value's length in bytes.",
+                      "type": "integer"
+                    },
+                    "updated_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "updated_by": {
+                      "description": "How the last write came in: browser, or key <name>.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "created",
+                    "created_at",
+                    "key",
+                    "ok",
+                    "revision",
+                    "size",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Append to a value",
         "tags": [
           "Store"
         ]
@@ -18123,6 +18413,435 @@
           }
         ],
         "summary": "Delete a value",
+        "tags": [
+          "Store"
+        ]
+      },
+      "x-feature": "kv"
+    },
+    "/api/store/{key}/history": {
+      "get": {
+        "description": "The earlier values of key, newest first, without their text. The value as it is now is not among them. The last kv.max_versions_per_key are kept, and go when the key is deleted for good.",
+        "operationId": "get_api_store_key_history",
+        "parameters": [
+          {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._~:@-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Rows to return. Default 200.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows to skip: the next value of the previous page.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "next": {
+                      "description": "Offset of the next page, or null on the last one.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/StoredVersionInfo"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "next",
+                    "total",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List a value's versions",
+        "tags": [
+          "Store"
+        ]
+      },
+      "x-feature": "kv"
+    },
+    "/api/store/{key}/history/{revision}": {
+      "get": {
+        "description": "One earlier value of key, with its text.",
+        "operationId": "get_api_store_key_history_revision",
+        "parameters": [
+          {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._~:@-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The version's revision, from the key's history.",
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredVersion"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a version of a value",
+        "tags": [
+          "Store"
+        ]
+      },
+      "x-feature": "kv"
+    },
+    "/api/store/{key}/history/{revision}/restore": {
+      "post": {
+        "description": "Set key back to an earlier value. The value it replaces is kept as a version, so this can be undone the same way.",
+        "operationId": "post_api_store_key_history_revision_restore",
+        "parameters": [
+          {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._~:@-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The version's revision, from the key's history.",
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "if_revision": {
+                    "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredValue"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Restore a version of a value",
+        "tags": [
+          "Store"
+        ]
+      },
+      "x-feature": "kv"
+    },
+    "/api/store/{key}/replace": {
+      "post": {
+        "description": "Replace find with replace inside the value stored under key, without sending the rest of it. 409 when the text is not there, or is there more than once (the reply's matches says how often) and all is not set. The value before is kept as a version.",
+        "operationId": "post_api_store_key_replace",
+        "parameters": [
+          {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._~:@-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "all": {
+                    "description": "Replace every match. Left out, more than one match is refused.",
+                    "type": "boolean"
+                  },
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "find": {
+                    "description": "The exact text to look for, case and spaces included. Not a pattern.",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "if_revision": {
+                    "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "replace": {
+                    "description": "What to put in its place. Empty removes it.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "find",
+                  "replace"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "replaced": {
+                      "description": "How many matches were replaced.",
+                      "type": "integer"
+                    },
+                    "revision": {
+                      "description": "Changes with every write. Send it back as if_revision to write only if nobody else has.",
+                      "type": "integer"
+                    },
+                    "size": {
+                      "description": "The value's length in bytes.",
+                      "type": "integer"
+                    },
+                    "updated_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "updated_by": {
+                      "description": "How the last write came in: browser, or key <name>.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "created_at",
+                    "key",
+                    "ok",
+                    "replaced",
+                    "revision",
+                    "size",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Find and replace in a value",
         "tags": [
           "Store"
         ]

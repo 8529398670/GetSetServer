@@ -307,7 +307,16 @@ const Api = {
   // gives raw text; the page uses this one.
   storeList( offset , params ) { return this.request( "/api/store" + this.query( { offset: offset , ...params } ) ); },
   storeGet( key )              { return this.request( "/api/store/" + encodeURIComponent( key ) ); },
-  storeSet( key , value )      { return this.post( "/api/store/" + encodeURIComponent( key ) , { value: value } ); },
+  // ifRevision: save only if the value is still at that revision (0: only if
+  // there is none); a 409 otherwise, with the current one in its payload.
+  storeSet( key , value , ifRevision ) {
+    return this.post( "/api/store/" + encodeURIComponent( key ) , { value: value , if_revision: ifRevision } );
+  },
+  storeHistory( key )          { return this.request( "/api/store/" + encodeURIComponent( key ) + "/history" + this.query( { limit: 1000 } ) ); },
+  storeVersion( key , revision ) { return this.request( "/api/store/" + encodeURIComponent( key ) + "/history/" + revision ); },
+  storeRestoreVersion( key , revision , ifRevision ) {
+    return this.post( "/api/store/" + encodeURIComponent( key ) + "/history/" + revision + "/restore" , { if_revision: ifRevision } );
+  },
   storeDelete( key )           { return this.post( "/api/store/" + encodeURIComponent( key ) + "/delete" ); },
   // Where API keys reach the curl door, and the admin's short address for it.
   storeAddress()               { return this.request( "/api/kv-url" ); },

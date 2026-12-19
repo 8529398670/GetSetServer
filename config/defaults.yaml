@@ -325,6 +325,9 @@ kv:
   max_value_bytes: 262144          # [live]
   # How many names one account may keep.
   max_keys_per_account: 10000      # [live]
+  # How many earlier values each name keeps, to look at and restore. The
+  # oldest goes first. 0 keeps none.
+  max_versions_per_key: 20         # [live]
 
 files:
   # false hides the screen and makes every /api/files route answer 404. Files

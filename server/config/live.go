@@ -274,6 +274,7 @@ func liveConfig( boot *Config , boot_file *File , file *File ) ( next *Config ) 
 	next.KV.Enabled = file.KV.Enabled
 	next.KV.MaxValueBytes = file.KV.MaxValueBytes
 	next.KV.MaxKeysPerAccount = file.KV.MaxKeysPerAccount
+	next.KV.MaxVersionsPerKey = file.KV.MaxVersionsPerKey
 	next.Files.Enabled = file.Files.Enabled
 	next.Files.MaxFileBytes = int64( file.Files.MaxFileBytes )
 	next.Files.QuotaBytesPerUser = int64( file.Files.QuotaBytesPerUser )
