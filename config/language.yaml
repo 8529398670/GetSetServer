@@ -40,6 +40,7 @@ nav:
   version: "Version {version}"
   account: "Account"
   store: "Store"
+  curl: "Use from curl"
   alerts: "Alerts"
   appearance: "Appearance"
   shortcuts: "Shortcuts"
@@ -806,8 +807,11 @@ store:
   edit_button: "Edit"
   delete_button: "Delete"
   alert_button: "Alert me"
-  curl_heading: "Use it from curl"
-  curl_intro: "Put an API key in $KEY, then get and set values from any shell."
+  # The "Use from curl" screen: the examples, and the short address.
+  access_heading: "Use from curl"
+  access_description: "Get and set values from a shell or a script, with an API key."
+  curl_heading: "Examples"
+  curl_intro: "Put an API key in $KEY first."
   curl_keys_link: "Make an API key"
   curl_example: |-
     # Set a value (the raw body is the value)

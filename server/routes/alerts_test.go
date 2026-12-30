@@ -161,3 +161,15 @@ func TestAlertRoutesAccess( t *testing.T ) {
 	fixture.cfg.Alerts.Enabled = false
 	if status , _ := fixture.withKey( t , user_key , http.MethodGet , "/api/watches" , nil ) ; status != 404 { t.Errorf( "switched off: %d" , status ) }
 }
+
+// Someone ProjectPortal signed in, through a link its key made, sets their
+// alerts like anyone else.
+func TestAlertKeysFromAKeysLoginLink( t *testing.T ) {
+	fixture , _ , _ , _ := newAlertsFixture( t )
+	key , stored , err := models.IssueAPIKey( fixture.store , fixture.alice.ID , "portal" , models.RoleUser , 0 )
+	if err != nil { t.Fatal( err ) }
+	if status , reply := send( t , fixture.signIn( t , fixture.alice.ID ) , "/api/keys/" + stored.ID + "/sign-in" , fiber.Map{ "may_sign_in": true } ) ; status != 200 { t.Fatalf( "%d %v" , status , reply ) }
+	borrowed := keyBornSession( t , fixture , key )
+	if status , reply := send( t , borrowed , "/api/alert-settings" , fiber.Map{ "pushover_user": "u-key" } ) ; status != 200 { t.Fatalf( "%d %v" , status , reply ) }
+	if _ , settings := borrowed.do( t , http.MethodGet , "/api/alert-settings" , nil ) ; settings[ "pushover_user_set" ] != true { t.Fatalf( "%v" , settings ) }
+}

@@ -1,10 +1,10 @@
 // The Store screen: this account's key-value store.
 //
 // The page uses the JSON routes under /api/store. curl uses /api/kv/{key},
-// which takes and gives the raw text; the curl card shows how, with this
-// server's address filled in. Both reach the same values. An instance admin
-// can give the curl door a short address, /<slug>/{key} or /{key} (the last
-// card); the curl card then shows that one.
+// which takes and gives the raw text; the "Use from curl" screen shows how,
+// with this server's address filled in. Both reach the same values. An
+// instance admin can give the curl door a short address, /<slug>/{key} or
+// /{key}, on that screen; its examples then use that one.
 const Store = {
   me: null,
   limit: 0,
@@ -21,6 +21,8 @@ const Store = {
     if ( me.kv_enabled === false ) return;
     this.limit = me.kv_max_value_bytes || 0;
     Dom.show( Dom.get( "store-panel" ) , true );
+    // A view link has no API keys, so nothing on that screen is for it.
+    Dom.show( Dom.get( "curl-panel" ) , !me.viewing );
     // The store is what this app is for, so it is where a sign-in lands.
     Nav.fallback = "store";
 

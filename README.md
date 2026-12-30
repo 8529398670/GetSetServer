@@ -54,7 +54,7 @@ curl -H "Authorization: Bearer $KEY" $URL/api/store
 
 Use `--data-binary`, not `-d`: `-d` drops newlines.
 
-An instance admin can give these a short address on the Store screen (or
+An instance admin can give these a short address on the "Use from curl" screen (or
 `POST /api/admin/kv-url`): a slug they type or generate, so values are also at
 `$URL/<slug>/greeting`, or no slug, so they are at `$URL/greeting`. Only
 requests with an API key use it, and `/api/kv/<key>` keeps working.

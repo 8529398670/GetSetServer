@@ -316,10 +316,6 @@ func setCode( code *string , value *string ) {
 //     description="Stored encrypted. A field left out keeps what is saved.",
 // )
 func ( handlers *Handlers ) setAlertSettings( c fiber.Ctx , in *setAlertSettingsRequest ) ( reply *okReply , err error ) {
-	if refused := keyBornRefusal( c ); refused != nil {
-		err = refused
-		return
-	}
 	set_err := models.ChangeAlertSettings( handlers.store( c ) , security.UserFrom( c ).ID , func( settings *models.AlertSettings ) error {
 		setCode( &settings.PushoverUser , in.PushoverUser )
 		setCode( &settings.PushoverToken , in.PushoverToken )

@@ -71,6 +71,7 @@
           <a class="nav-link" href="/appearance" data-nav="appearance" data-write><i class="bi bi-palette" aria-hidden="true"></i><span data-i18n="nav.appearance"></span></a>
           <a class="nav-link" href="/shortcuts" data-nav="shortcuts" data-write><i class="bi bi-keyboard" aria-hidden="true"></i><span data-i18n="nav.shortcuts"></span></a>
           <a class="nav-link" href="/store" data-nav="store"><i class="bi bi-database" aria-hidden="true"></i><span data-i18n="nav.store"></span></a>
+          <a class="nav-link" href="/store/curl" data-nav="curl" data-sign-in><i class="bi bi-terminal" aria-hidden="true"></i><span data-i18n="nav.curl"></span></a>
           <a class="nav-link" href="/alerts" data-nav="alerts"><i class="bi bi-bell" aria-hidden="true"></i><span data-i18n="nav.alerts"></span></a>
           <a class="nav-link" href="/files" data-nav="files"><i class="bi bi-folder" aria-hidden="true"></i><span data-i18n="nav.files"></span></a>
           <a class="nav-link" href="/about" data-nav="about"><i class="bi bi-info-circle" aria-hidden="true"></i><span data-i18n="nav.about"></span></a>
@@ -792,6 +793,13 @@
               </div>
             </div>
           </section>
+        </section>
+
+        <!-- Reaching the store from a shell: the curl examples, and the short
+             address they can use. Filled in by store.js. -->
+        <section class="view view-wide" data-view="curl" data-path="/store/curl" id="curl-panel" hidden>
+          <h2 class="view-title" data-i18n="store.access_heading"></h2>
+          <p class="view-description" data-i18n="store.access_description"></p>
 
           <section class="card" id="store-curl-card" data-sign-in data-no-track>
             <div class="card-body">
