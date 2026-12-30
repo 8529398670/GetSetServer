@@ -4527,7 +4527,7 @@ Send an alert to the account's phone through Pushover or iPB when a value change
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
-| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `added_only` | boolean | no |  | On an append or a push, test only the text that was added. Not with start or stop. |
 | `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
 | `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
 | `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
@@ -4572,7 +4572,7 @@ Replaces everything the watch was set to: send the whole of it, not only what ch
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
-| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `added_only` | boolean | no |  | On an append or a push, test only the text that was added. Not with start or stop. |
 | `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
 | `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
 | `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
@@ -4584,7 +4584,7 @@ Replaces everything the watch was set to: send the whole of it, not only what ch
 | `cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
 | `expect` | object or null | no |  | What you think it has now. Answers 409 if it has something else. |
-| `expect.added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `expect.added_only` | boolean | no |  | On an append or a push, test only the text that was added. Not with start or stop. |
 | `expect.any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
 | `expect.channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
 | `expect.conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
@@ -5184,6 +5184,7 @@ The disk, and each instance's share
 | GET | [`/api/store/{key}/history`](#get-apistorekeyhistory) | List a value's versions | browser session or API key, anyone signed in |
 | GET | [`/api/store/{key}/history/{revision}`](#get-apistorekeyhistoryrevision) | Get a version of a value | browser session or API key, anyone signed in |
 | POST | [`/api/store/{key}/history/{revision}/restore`](#post-apistorekeyhistoryrevisionrestore) | Restore a version of a value | browser session or API key, anyone signed in |
+| POST | [`/api/store/{key}/push`](#post-apistorekeypush) | Push to a list | browser session or API key, anyone signed in |
 | POST | [`/api/store/{key}/replace`](#post-apistorekeyreplace) | Find and replace in a value | browser session or API key, anyone signed in |
 | POST | [`/api/store/{key}/restore`](#post-apistorekeyrestore) | Restore a deleted value | browser session or API key, anyone signed in |
 
@@ -5287,7 +5288,7 @@ Where an API key reaches the plain-text store: /api/kv/<key>, and, when this ins
 
 Get a value as plain text
 
-The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end.
+The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end. When the value is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.
 
 |  |  |
 |---|---|
@@ -5302,6 +5303,7 @@ The value stored under key, exactly as it was set, as text/plain. A key that is 
 | `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
 | `tail_lines` | query | integer | no | at least 1 | Only the last this many lines. |
 | `tail_bytes` | query | integer | no | at least 1 | Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines. |
+| `index` | query | integer or null | no |  | Only this item, when the value is a list (a JSON array, as pushes make): 0 is the first, -1 the last. Not together with tail_lines or tail_bytes. |
 
 **Reply 200**: The value
 
@@ -5311,7 +5313,7 @@ Text, as `text/plain`.
 
 Set a value from plain text (POST)
 
-Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.
+Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead, and push=top or push=end adds it as one item to a list. A list is a JSON array: the first push makes it, max keeps it to that many items, and GET with index reads one. 409 for a push to a value that is not a list, once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.
 
 |  |  |
 |---|---|
@@ -5326,6 +5328,8 @@ Store the raw body under key, creating it or replacing what is there. Same as PU
 | `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
 | `if_revision` | query | integer or null | no | at least 0 | Write only if the value is still at this revision, the X-Revision of the GET; 409 if it is not. 0: only if there is no such key. |
 | `append` | query | boolean | no |  | true adds the body to the end of the value instead of replacing it. |
+| `push` | query | string | no | one of `top`, `end` | Add the body as one item to the list under key, at its top or its end, instead of replacing the value. Not together with append. |
+| `max` | query | integer | no | at least 1 | With push: keep only this many items, dropping them from the other end. |
 | `X-CSRF-Token` | header | string | no |  | From GET /api/me. Browser sessions only. |
 
 **Request body**
@@ -5338,6 +5342,7 @@ Text, as `text/plain`.
 |---|---|---|---|---|
 | `created` | boolean | yes |  | True when the key was not there before. |
 | `created_at` | string (date-time) | yes |  |  |
+| `items` | integer | no |  | How many items the list has now, after a push. |
 | `key` | string | yes |  |  |
 | `ok` | boolean | yes |  |  |
 | `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
@@ -5410,7 +5415,7 @@ Your keys, a page at a time, without their values: key, size in bytes, and when 
 
 Get a value
 
-The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.
+The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it. When it is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.
 
 |  |  |
 |---|---|
@@ -5425,6 +5430,7 @@ The value stored under key, with its size, its revision and when it was made and
 | `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
 | `tail_lines` | query | integer | no | at least 1 | Only the last this many lines. |
 | `tail_bytes` | query | integer | no | at least 1 | Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines. |
+| `index` | query | integer or null | no |  | Only this item, when the value is a list (a JSON array, as pushes make): 0 is the first, -1 the last. Not together with tail_lines or tail_bytes. |
 
 **Reply 200**: Success
 
@@ -5462,6 +5468,7 @@ Store value under key, creating it or replacing what is there. 409 once the acco
 |---|---|---|---|---|
 | `created` | boolean | yes |  | True when the key was not there before. |
 | `created_at` | string (date-time) | yes |  |  |
+| `items` | integer | no |  | How many items the list has now, after a push. |
 | `key` | string | yes |  |  |
 | `ok` | boolean | yes |  |  |
 | `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
@@ -5501,6 +5508,7 @@ Add text to the end of the value stored under key, creating it when it is not th
 |---|---|---|---|---|
 | `created` | boolean | yes |  | True when the key was not there before. |
 | `created_at` | string (date-time) | yes |  |  |
+| `items` | integer | no |  | How many items the list has now, after a push. |
 | `key` | string | yes |  |  |
 | `ok` | boolean | yes |  |  |
 | `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
@@ -5618,6 +5626,48 @@ Set key back to an earlier value. The value it replaces is kept as a version, so
 **Reply 200**: Success
 
 [`StoredValue`](#storedvalue).
+
+### POST /api/store/{key}/push
+
+Push to a list
+
+Add one item to the list stored under key, making the list when the key is not there. A list is a value that is a JSON array; kv_get with index reads one item of it. Two pushes at once both land. 409 when the value is not a list, 413 when it would be over kv.max_value_bytes. A run of pushes keeps one version, the value before the first, and one more for each push that drops an item.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`kv_push`](mcp.md#kv_push) |
+| Errors | 400, 401, 403, 404, 409, 413, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `key` | path | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
+| `max` | integer | no | at least 1 | Keep only this many items, dropping them from the other end. |
+| `to` | string | no | one of `top`, `end` | Where the item goes. Default top, where index 0 is the newest; at the end, index -1 is. |
+| `value` | string | yes |  | The text of the new item, exactly as given. It may have several lines. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `created` | boolean | yes |  | True when the key was not there before. |
+| `created_at` | string (date-time) | yes |  |  |
+| `items` | integer | no |  | How many items the list has now, after a push. |
+| `key` | string | yes |  |  |
+| `ok` | boolean | yes |  |  |
+| `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
+| `size` | integer | yes |  | The value's length in bytes. |
+| `updated_at` | string (date-time) | yes |  |  |
+| `updated_by` | string | no |  | How the last write came in: browser, or key <name>. |
 
 ### POST /api/store/{key}/replace
 
@@ -6187,8 +6237,9 @@ One of these:
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `created_at` | string (date-time) | yes |  |  |
+| `items` | integer | no |  | How many items the list has, when index was given. |
 | `key` | string | yes |  |  |
-| `partial` | boolean | no |  | True when value is only the end of it, as tail_lines or tail_bytes asked. size is always the whole value's. |
+| `partial` | boolean | no |  | True when value is only a part of it, as tail_lines, tail_bytes or index asked. size is always the whole value's. |
 | `revision` | integer | yes |  | Changes with every write. Send it back as if_revision to write only if nobody else has. |
 | `size` | integer | yes |  | The value's length in bytes. |
 | `updated_at` | string (date-time) | yes |  |  |
@@ -6324,7 +6375,7 @@ One of these:
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
-| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `added_only` | boolean | no |  | On an append or a push, test only the text that was added. Not with start or stop. |
 | `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
 | `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
 | `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |

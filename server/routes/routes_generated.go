@@ -936,7 +936,7 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.deleteRawKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.MountStream( app , "GET" , "/api/kv/{key}" , apidoc.Op{
 		Summary: "Get a value as plain text",
-		Description: "The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end.",
+		Description: "The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end. When the value is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.",
 		Tag: "Store",
 		Feature: "kv",
 		MCPHTTP: "The plain-text door for curl. Agents use kv_get, which answers the same value in JSON.",
@@ -946,7 +946,7 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.getRawKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "POST" , "/api/kv/{key}" , apidoc.Op{
 		Summary: "Set a value from plain text (POST)",
-		Description: "Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
+		Description: "Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead, and push=top or push=end adds it as one item to a list. A list is a JSON array: the first push makes it, max keeps it to that many items, and GET with index reads one. 409 for a push to a value that is not a list, once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
 		Tag: "Store",
 		Feature: "kv",
 		MCPHTTP: "The plain-text door for curl. Agents use kv_set, which takes the value in JSON.",
@@ -1440,7 +1440,7 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 	} , handlers.listKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "GET" , "/api/store/{key}" , apidoc.Op{
 		Summary: "Get a value",
-		Description: "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.",
+		Description: "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it. When it is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.",
 		Tag: "Store",
 		Feature: "kv",
 		Errors: []int{ 400 , 401 , 404 },
@@ -1487,6 +1487,13 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Feature: "kv",
 		Errors: []int{ 400 , 401 , 403 , 404 , 409 , 413 },
 	} , handlers.restoreKVVersion , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/store/{key}/push" , apidoc.Op{
+		Summary: "Push to a list",
+		Description: "Add one item to the list stored under key, making the list when the key is not there. A list is a value that is a JSON array; kv_get with index reads one item of it. Two pushes at once both land. 409 when the value is not a list, 413 when it would be over kv.max_value_bytes. A run of pushes keeps one version, the value before the first, and one more for each push that drops an item.",
+		Tag: "Store",
+		Feature: "kv",
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 , 413 },
+	} , handlers.postPushKV , handlers.featureGuards()[ "kv" ] , handlers.Guard.RequireLogin )
 	apidoc.Mount( app , "POST" , "/api/store/{key}/replace" , apidoc.Op{
 		Summary: "Find and replace in a value",
 		Description: "Replace find with replace inside the value stored under key, without sending the rest of it. 409 when the text is not there, or is there more than once (the reply's matches says how often) and all is not set. The value before is kept as a version.",
@@ -2034,7 +2041,7 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 	server.Register( mcp.ForRoute( "GET /api/store/{key}" , handlers.getKV , mcp.Tool{
 		Name: "kv_get",
 		Title: "Get a value",
-		Description: "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.",
+		Description: "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it. When it is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.",
 		ReadOnly: true,
 		Enabled: handlers.kvOn,
 	} , nil ) )
@@ -2050,6 +2057,12 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Title: "List your keys",
 		Description: "Your keys, a page at a time, without their values: key, size in bytes, and when each was made and last set. next is the offset of the following page, or null on the last one.",
 		ReadOnly: true,
+		Enabled: handlers.kvOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/store/{key}/push" , handlers.postPushKV , mcp.Tool{
+		Name: "kv_push",
+		Title: "Push to a list",
+		Description: "Add one item to the list stored under key, making the list when the key is not there. A list is a value that is a JSON array; kv_get with index reads one item of it. Two pushes at once both land. 409 when the value is not a list, 413 when it would be over kv.max_value_bytes. A run of pushes keeps one version, the value before the first, and one more for each push that drops an item.",
 		Enabled: handlers.kvOn,
 	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/store/{key}/replace" , handlers.replaceKV , mcp.Tool{

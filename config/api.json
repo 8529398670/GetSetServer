@@ -1963,11 +1963,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "items": {
+            "description": "How many items the list has, when index was given.",
+            "type": "integer"
+          },
           "key": {
             "type": "string"
           },
           "partial": {
-            "description": "True when value is only the end of it, as tail_lines or tail_bytes asked. size is always the whole value's.",
+            "description": "True when value is only a part of it, as tail_lines, tail_bytes or index asked. size is always the whole value's.",
             "type": "boolean"
           },
           "revision": {
@@ -2535,7 +2539,7 @@
       "Watch": {
         "properties": {
           "added_only": {
-            "description": "On an append, test only the text that was added. Not with start or stop.",
+            "description": "On an append or a push, test only the text that was added. Not with start or stop.",
             "type": "boolean"
           },
           "any": {
@@ -13836,7 +13840,7 @@
         "x-mcp-http": "The curl door to the same delete as kv_delete, which agents use."
       },
       "get": {
-        "description": "The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end.",
+        "description": "The value stored under key, exactly as it was set, as text/plain. A key that is not there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. tail_lines or tail_bytes reads only the end. When the value is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.",
         "operationId": "get_api_kv_key",
         "parameters": [
           {
@@ -13867,6 +13871,17 @@
             "schema": {
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only this item, when the value is a list (a JSON array, as pushes make): 0 is the first, -1 the last. Not together with tail_lines or tail_bytes.",
+            "in": "query",
+            "name": "index",
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           }
         ],
@@ -13912,7 +13927,7 @@
         "x-mcp-http": "The plain-text door for curl. Agents use kv_get, which answers the same value in JSON."
       },
       "post": {
-        "description": "Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead. 409 once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
+        "description": "Store the raw body under key, creating it or replacing what is there. Same as PUT to the same address, except that append=true adds the body to the end instead, and push=top or push=end adds it as one item to a list. A list is a JSON array: the first push makes it, max keeps it to that many items, and GET with index reads one. 409 for a push to a value that is not a list, once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
         "operationId": "post_api_kv_key",
         "parameters": [
           {
@@ -13948,6 +13963,27 @@
             }
           },
           {
+            "description": "Add the body as one item to the list under key, at its top or its end, instead of replacing the value. Not together with append.",
+            "in": "query",
+            "name": "push",
+            "schema": {
+              "enum": [
+                "top",
+                "end"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "With push: keep only this many items, dropping them from the other end.",
+            "in": "query",
+            "name": "max",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
             "description": "From GET /api/me. Browser sessions only.",
             "in": "header",
             "name": "X-CSRF-Token",
@@ -13979,6 +14015,10 @@
                     "created_at": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "items": {
+                      "description": "How many items the list has now, after a push.",
+                      "type": "integer"
                     },
                     "key": {
                       "type": "string"
@@ -18684,7 +18724,7 @@
     },
     "/api/store/{key}": {
       "get": {
-        "description": "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.",
+        "description": "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it. When it is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.",
         "operationId": "get_api_store_key",
         "parameters": [
           {
@@ -18715,6 +18755,17 @@
             "schema": {
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only this item, when the value is a list (a JSON array, as pushes make): 0 is the first, -1 the last. Not together with tail_lines or tail_bytes.",
+            "in": "query",
+            "name": "index",
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           }
         ],
@@ -18820,6 +18871,10 @@
                     "created_at": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "items": {
+                      "description": "How many items the list has now, after a push.",
+                      "type": "integer"
                     },
                     "key": {
                       "type": "string"
@@ -18962,6 +19017,10 @@
                     "created_at": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "items": {
+                      "description": "How many items the list has now, after a push.",
+                      "type": "integer"
                     },
                     "key": {
                       "type": "string"
@@ -19400,6 +19459,165 @@
           }
         ],
         "summary": "Restore a version of a value",
+        "tags": [
+          "Store"
+        ]
+      },
+      "x-feature": "kv"
+    },
+    "/api/store/{key}/push": {
+      "post": {
+        "description": "Add one item to the list stored under key, making the list when the key is not there. A list is a value that is a JSON array; kv_get with index reads one item of it. Two pushes at once both land. 409 when the value is not a list, 413 when it would be over kv.max_value_bytes. A run of pushes keeps one version, the value before the first, and one more for each push that drops an item.",
+        "operationId": "post_api_store_key_push",
+        "parameters": [
+          {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._~:@-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "if_revision": {
+                    "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "max": {
+                    "description": "Keep only this many items, dropping them from the other end.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "to": {
+                    "description": "Where the item goes. Default top, where index 0 is the newest; at the end, index -1 is.",
+                    "enum": [
+                      "top",
+                      "end"
+                    ],
+                    "type": "string"
+                  },
+                  "value": {
+                    "description": "The text of the new item, exactly as given. It may have several lines.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created": {
+                      "description": "True when the key was not there before.",
+                      "type": "boolean"
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "items": {
+                      "description": "How many items the list has now, after a push.",
+                      "type": "integer"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "revision": {
+                      "description": "Changes with every write. Send it back as if_revision to write only if nobody else has.",
+                      "type": "integer"
+                    },
+                    "size": {
+                      "description": "The value's length in bytes.",
+                      "type": "integer"
+                    },
+                    "updated_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "updated_by": {
+                      "description": "How the last write came in: browser, or key <name>.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "created",
+                    "created_at",
+                    "key",
+                    "ok",
+                    "revision",
+                    "size",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Push to a list",
         "tags": [
           "Store"
         ]
@@ -19931,7 +20149,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "added_only": {
-                    "description": "On an append, test only the text that was added. Not with start or stop.",
+                    "description": "On an append or a push, test only the text that was added. Not with start or stop.",
                     "type": "boolean"
                   },
                   "any": {
@@ -20132,7 +20350,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "added_only": {
-                    "description": "On an append, test only the text that was added. Not with start or stop.",
+                    "description": "On an append or a push, test only the text that was added. Not with start or stop.",
                     "type": "boolean"
                   },
                   "any": {
@@ -20212,7 +20430,7 @@
                       {
                         "properties": {
                           "added_only": {
-                            "description": "On an append, test only the text that was added. Not with start or stop.",
+                            "description": "On an append or a push, test only the text that was added. Not with start or stop.",
                             "type": "boolean"
                           },
                           "any": {

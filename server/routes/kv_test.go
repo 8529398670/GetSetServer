@@ -91,3 +91,35 @@ func TestKVReplaceAndHistoryOverHTTP( t *testing.T ) {
 	if _ , reply = fixture.withKey( t , user_key , http.MethodGet , "/api/store/k/history" , nil ) ; reply[ "total" ] != float64( 2 ) { t.Fatalf( "%v" , reply ) }
 	if status , _ = fixture.withKey( t , user_key , http.MethodGet , "/api/store/k/history/999999" , nil ) ; status != 404 { t.Fatalf( "no such version: %d" , status ) }
 }
+
+func TestKVListOverHTTP( t *testing.T ) {
+	fixture , admin_key , user_key := newKVFixture( t )
+	setAddress( t , fixture , admin_key , fiber.Map{ "enabled": true , "slug": "kv1" } )
+	for _ , push := range [][ 2 ]string{ { "/api/kv/list?push=top" , "one" } , { "/kv1/list?push=top" , "two\nlines" } , { "/api/kv/list?push=end" , "old" } } {
+		if status , text := fixture.raw( t , user_key , http.MethodPost , push[ 0 ] , push[ 1 ] ) ; status != 200 { t.Fatalf( "%s: %d %s" , push[ 0 ] , status , text ) }
+	}
+	for path , want := range map[ string ]string{ "/api/kv/list?index=0": "two\nlines" , "/kv1/list?index=-1": "old" , "/api/kv/list?index=1": "one" } {
+		if status , text := fixture.raw( t , user_key , http.MethodGet , path , "" ) ; status != 200 || text != want { t.Errorf( "%s: %d %q" , path , status , text ) }
+	}
+	fixture.raw( t , user_key , http.MethodPut , "/api/kv/text" , "words" )
+	for _ , refused := range []struct{ method , path string ; status int }{
+		{ http.MethodGet , "/api/kv/list?index=3" , 404 } ,
+		{ http.MethodGet , "/api/kv/list?index=x" , 400 } ,
+		{ http.MethodGet , "/api/kv/list?index=0&tail_lines=1" , 400 } ,
+		{ http.MethodGet , "/api/kv/text?index=0" , 409 } ,
+		{ http.MethodPost , "/api/kv/text?push=top" , 409 } ,
+		{ http.MethodPost , "/api/kv/list?push=middle" , 400 } ,
+		{ http.MethodPost , "/api/kv/list?push=top&max=0" , 400 } ,
+		{ http.MethodPost , "/api/kv/list?push=top&append=true" , 400 } ,
+		{ http.MethodPost , "/api/kv/list?max=2" , 400 } ,
+	} {
+		if status , text := fixture.raw( t , user_key , refused.method , refused.path , "x" ) ; status != refused.status { t.Errorf( "%s %s: %d %s" , refused.method , refused.path , status , text ) }
+	}
+
+	status , reply := fixture.withKey( t , user_key , http.MethodPost , "/api/store/list/push" , fiber.Map{ "value": "new" , "max": 2 } )
+	if status != 200 || reply[ "items" ] != float64( 2 ) || reply[ "created" ] != false { t.Fatalf( "%d %v" , status , reply ) }
+	if _ , reply = fixture.withKey( t , user_key , http.MethodGet , "/api/store/list?index=0" , nil ) ; reply[ "value" ] != "new" || reply[ "items" ] != float64( 2 ) || reply[ "partial" ] != true { t.Fatalf( "%v" , reply ) }
+	viewer_key , _ , err := models.IssueAPIKey( fixture.store , fixture.alice.ID , "reader" , models.RoleViewer , time.Hour )
+	if err != nil { t.Fatal( err ) }
+	if status , reply = fixture.withKey( t , viewer_key , http.MethodPost , "/api/store/list/push" , fiber.Map{ "value": "x" } ) ; status != 403 { t.Fatalf( "viewer: %d %v" , status , reply ) }
+}

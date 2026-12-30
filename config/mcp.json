@@ -2871,10 +2871,17 @@
         "readOnlyHint": true,
         "title": "Get a value"
       },
-      "description": "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.",
+      "description": "The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it. When it is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "index": {
+            "description": "Only this item, when the value is a list (a JSON array, as pushes make): 0 is the first, -1 the last. Not together with tail_lines or tail_bytes.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "key": {
             "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
             "maxLength": 200,
@@ -3001,6 +3008,61 @@
       "name": "kv_list",
       "route": "GET /api/store",
       "title": "List your keys"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Push to a list"
+      },
+      "description": "Add one item to the list stored under key, making the list when the key is not there. A list is a value that is a JSON array; kv_get with index reads one item of it. Two pushes at once both land. 409 when the value is not a list, 413 when it would be over kv.max_value_bytes. A run of pushes keeps one version, the value before the first, and one more for each push that drops an item.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "if_revision": {
+            "description": "Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The key: 1-200 letters, digits and . _ ~ : @ -",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._~:@-]+$",
+            "type": "string"
+          },
+          "max": {
+            "description": "Keep only this many items, dropping them from the other end.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "to": {
+            "description": "Where the item goes. Default top, where index 0 is the newest; at the end, index -1 is.",
+            "enum": [
+              "top",
+              "end"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The text of the new item, exactly as given. It may have several lines.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
+      "name": "kv_push",
+      "route": "POST /api/store/{key}/push",
+      "title": "Push to a list"
     },
     {
       "adminOnly": false,
@@ -3820,7 +3882,7 @@
         "additionalProperties": false,
         "properties": {
           "added_only": {
-            "description": "On an append, test only the text that was added. Not with start or stop.",
+            "description": "On an append or a push, test only the text that was added. Not with start or stop.",
             "type": "boolean"
           },
           "any": {
@@ -4129,7 +4191,7 @@
         "additionalProperties": false,
         "properties": {
           "added_only": {
-            "description": "On an append, test only the text that was added. Not with start or stop.",
+            "description": "On an append or a push, test only the text that was added. Not with start or stop.",
             "type": "boolean"
           },
           "any": {
@@ -4205,7 +4267,7 @@
               {
                 "properties": {
                   "added_only": {
-                    "description": "On an append, test only the text that was added. Not with start or stop.",
+                    "description": "On an append or a push, test only the text that was added. Not with start or stop.",
                     "type": "boolean"
                   },
                   "any": {

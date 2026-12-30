@@ -56,6 +56,7 @@ func deleteKVHistoryTx( tx *db.Tx , user_id uint64 , key string ) ( err error ) 
 // Two writes keep nothing: one that leaves the value as it was, and an append
 // right after an append, whose text is all still there. So a log appended to
 // all day keeps the value from before the run, not its last few lines' worth.
+// A push right after a push is the same, unless it dropped an item.
 // A value deleted past RestoreWindow but not purged yet is gone for good, and
 // its versions with it.
 func keepKVVersionTx( tx *db.Tx , existing *KV , next *KV , limit int ) ( err error ) {
@@ -65,7 +66,8 @@ func keepKVVersionTx( tx *db.Tx , existing *KV , next *KV , limit int ) ( err er
 		return
 	}
 	appending := existing.Appended && next.Appended && existing.Deleted() == false && strings.HasPrefix( next.Value , existing.Value )
-	if limit > 0 && existing.Value != next.Value && appending == false {
+	pushing := existing.Pushed && next.Pushed && existing.Deleted() == false && kvListKept( existing.Value , next.Value )
+	if limit > 0 && existing.Value != next.Value && appending == false && pushing == false {
 		revision := existing.CurrentRevision()
 		version := &KVVersion{ UserID: existing.UserID , Key: existing.Key , Revision: revision , Value: existing.Value , UpdatedAt: existing.UpdatedAt , UpdatedBy: existing.UpdatedBy }
 		if err = tx.Put( db.BucketKVHistory , kvVersionKey( existing.UserID , existing.Key , revision ) , version ); err != nil { return }
@@ -102,7 +104,7 @@ func GetKVVersion( store *db.Store , user_id uint64 , key string , revision uint
 // RestoreKVVersion sets a live key back to an earlier version. It is a write
 // like any other: the value it replaces becomes a version itself.
 func RestoreKVVersion( store *db.Store , user_id uint64 , key string , revision uint64 , by string , limits KVLimits , expect *uint64 ) ( kv *KV , err error ) {
-	kv , _ , err = writeKV( store , user_id , key , by , limits , expect , func( tx *db.Tx , current *KV ) ( next string , appended bool , edit_err error ) {
+	kv , _ , err = writeKV( store , user_id , key , by , limits , expect , func( tx *db.Tx , current *KV ) ( next kvEdit , edit_err error ) {
 		if current == nil {
 			edit_err = ErrKVNotFound
 			return
@@ -111,7 +113,7 @@ func RestoreKVVersion( store *db.Store , user_id uint64 , key string , revision 
 		edit_err = tx.Get( db.BucketKVHistory , kvVersionKey( user_id , key , revision ) , version )
 		if errors.Is( edit_err , db.ErrNotFound ) { edit_err = ErrKVVersionNotFound }
 		if edit_err == nil { edit_err = CheckKVValue( []byte( version.Value ) , limits ) }
-		next = version.Value
+		next.value = version.Value
 		return
 	} )
 	return

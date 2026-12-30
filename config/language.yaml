@@ -829,6 +829,10 @@ store:
     # Read only the last 20 lines (or ?tail_bytes=2000)
     curl -H "Authorization: Bearer $KEY" "{base}notes?tail_lines=20"
 
+    # Add an item to the top of a list, keep the newest 100, read the newest
+    curl -H "Authorization: Bearer $KEY" --data-binary 'milk' "{base}mylist?push=top&max=100"
+    curl -H "Authorization: Bearer $KEY" "{base}mylist?index=0"
+
     # Save only if it has not changed: -i shows X-Revision, then send it back
     curl -i -H "Authorization: Bearer $KEY" {base}greeting
     curl -H "Authorization: Bearer $KEY" --data-binary 'hi' "{base}greeting?if_revision=12"
@@ -857,6 +861,19 @@ store:
   ios_get_note: "To read a value, use the same address and header with Method set to GET. The result is the value as plain text."
   ios_key_note: "The key is saved in the shortcut, so take it out before you share the shortcut."
   ios_image_alt: "The finished shortcut: a Text action, then Get Contents of URL with Method POST, an Authorization header, and Request Body set to File with the Text."
+  # The Lists card: addresses to use in the shortcut above or with curl.
+  lists_heading: "Lists"
+  lists_intro: "A value can be a list that grows by itself. Send one item at a time to these addresses, with the same header as above. mylist is the key: the first item makes the list."
+  lists_push_heading: "Add an item (POST)"
+  lists_get_heading: "Read an item (GET)"
+  lists_push_top: "To the top"
+  lists_push_end: "To the end"
+  lists_push_max: "To the top, keeping only the newest 100"
+  lists_get_first: "The first item: the newest, when you add to the top"
+  lists_get_last: "The last item: the newest, when you add to the end"
+  lists_index_note: "Any index works: 0, 1, 2 count from the top and -1, -2, -3 from the end. Without index you get the whole list as JSON."
+  lists_shortcut_note: "In the shortcut above, change only the address. To read an item, also set Method to GET."
+  lists_note: "An item can have several lines. A key that already holds other text is refused, not changed. Without max, a list grows until it reaches the size limit of a value, {limit}."
   copy_button: "Copy"
   address_heading: "Short address"
   address_intro: "Let API keys of this instance reach values at a shorter address. /api/kv/<key> keeps working too."
@@ -985,7 +1002,7 @@ alerts:
   more_options: "More options"
   cooldown_label: "Wait between alerts (minutes)"
   cooldown_help: "After an alert, say nothing more about the same event for this long."
-  added_only_label: "On appends, look only at the added text"
+  added_only_label: "On appends and pushes, look only at the added text"
   added_only_help: "For logs and lists that grow. Not with starts or stops matching."
   save_button: "Save watch"
   cancel_button: "Cancel"

@@ -31,6 +31,11 @@ echo 'one more line' | curl -H "Authorization: Bearer $KEY" --data-binary @- "$U
 curl -H "Authorization: Bearer $KEY" "$URL/api/kv/notes?tail_lines=20"
 curl -H "Authorization: Bearer $KEY" "$URL/api/kv/notes?tail_bytes=2000"
 
+# Keep a list: add an item to the top (or push=end), keeping the newest 100,
+# then read the newest (index=-1 is the last item)
+curl -H "Authorization: Bearer $KEY" --data-binary 'milk' "$URL/api/kv/mylist?push=top&max=100"
+curl -H "Authorization: Bearer $KEY" "$URL/api/kv/mylist?index=0"
+
 # Save only if nobody changed it since you read it: the GET's X-Revision
 # header goes back as if_revision (409 if it moved on; 0 means "only if new")
 curl -i -H "Authorization: Bearer $KEY" $URL/api/kv/greeting
@@ -56,7 +61,8 @@ Use `--data-binary`, not `-d`: `-d` drops newlines.
 
 From an iPhone, a shortcut with **Text** and **Get Contents of URL** does the
 same POST: Method POST, an `Authorization` header of `Bearer <key>`, and Request
-Body set to File with the Text. The "Use" screen has the steps and a picture.
+Body set to File with the Text. The "Use" screen has the steps and a picture,
+and the addresses that add to a list.
 
 An instance admin can give these a short address on the "Use" screen (or
 `POST /api/admin/kv-url`): a slug they type or generate, so values are also at
@@ -65,15 +71,19 @@ requests with an API key use it, and `/api/kv/<key>` keeps working.
 
 - A key is 1-200 characters of letters, digits and `. _ ~ : @ -`.
 - A value is UTF-8 text up to `kv.max_value_bytes` (256 KiB by default).
+- A list is a value that is a JSON array. The first push makes it; a push to a
+  key that holds other text answers 409 and changes nothing. Without `max` it
+  grows until the value reaches `kv.max_value_bytes`, then pushes answer 413.
 - Each key keeps its last `kv.max_versions_per_key` earlier values. A run of
-  appends keeps one, the value before the run. They go when a deleted key's
+  appends keeps one, the value before the run, and so does a run of pushes,
+  plus one for each push that drops an item. They go when a deleted key's
   ten minutes are up, and do not travel with a copied or moved account.
 - A missing key answers 404, and every refusal is JSON `{"error", "code"}`.
 
 The same store has a JSON API under `/api/store`, used by the **Store** screen,
 and MCP tools at `/mcp` (`kv_get`, `kv_set`, `kv_list`, `kv_delete`,
-`kv_restore`, `kv_append`, `kv_replace`, `kv_history`, `kv_version`,
-`kv_restore_version`). The full references are `config/api.md` and `config/mcp.md`.
+`kv_restore`, `kv_append`, `kv_push`, `kv_replace`, `kv_history`,
+`kv_version`, `kv_restore_version`). The full references are `config/api.md` and `config/mcp.md`.
 
 ## Alerts
 

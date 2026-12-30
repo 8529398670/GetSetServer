@@ -139,7 +139,7 @@ func ( spec *WatchSpec ) matches( value *subject ) ( result bool ) {
 }
 
 // kvWrite is one write as the watches see it: before is nil for a new key,
-// added is nil unless it was an append.
+// added is nil unless it was an append or a push.
 type kvWrite struct {
 	before *subject
 	after  *subject
@@ -149,6 +149,7 @@ type kvWrite struct {
 func newKVWrite( old *KV , next *KV ) ( write *kvWrite ) {
 	write = &kvWrite{ after: newSubject( next.Value ) }
 	if old != nil { write.before = newSubject( old.Value ) }
+	if next.pushed != nil { write.added = newSubject( *next.pushed ) }
 	if next.Appended {
 		before := ""
 		if old != nil { before = old.Value }

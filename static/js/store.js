@@ -14,6 +14,14 @@ const Store = {
   chains: {},
   // The key the History card shows, or null.
   historyKey: null,
+  // The addresses on the Lists card, by the end of their element's id.
+  listQueries: {
+    top: "push=top",
+    end: "push=end",
+    max: "push=top&max=100",
+    first: "index=0",
+    last: "index=-1",
+  },
 
   async init( me ) {
     this.me = me;
@@ -34,6 +42,10 @@ const Store = {
     Dom.get( "store-ios-key-create" ).addEventListener( "click" , () => this.createIosKey() );
     Dom.get( "store-ios-key-forget" ).addEventListener( "click" , () => this.showIosKey( "" ) );
     this.showIosKey( "" );
+    for ( const name of Object.keys( this.listQueries ) ) {
+      Dom.get( "store-list-" + name + "-copy" ).addEventListener( "click" , () => Dom.copy( Dom.get( "store-list-" + name ) ) );
+    }
+    Dom.text( Dom.get( "store-list-note" ) , I18n.get( "store.lists_note" ).replace( "{limit}" , () => Dom.size( this.limit ) ) );
     this.showCurl( "/api/kv/" );
     await this.initAddress();
 
@@ -51,7 +63,7 @@ const Store = {
     await this.refresh();
   },
 
-  // The curl examples and the iOS address, with base the path values are
+  // The curl examples and the iOS and list addresses, with base the path values are
   // reached at.
   showCurl( base ) {
     const origin = window.location.origin;
@@ -59,6 +71,9 @@ const Store = {
       .split( "{base}" ).join( origin + base )
       .split( "{url}" ).join( origin ) );
     Dom.text( Dom.get( "store-ios-url" ) , origin + base + "greeting" );
+    for ( const [ name , query ] of Object.entries( this.listQueries ) ) {
+      Dom.text( Dom.get( "store-list-" + name ) , origin + base + "mylist?" + query );
+    }
   },
 
   // The iOS card's header value, with key in it, or a placeholder for "". A

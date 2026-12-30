@@ -796,7 +796,7 @@
         </section>
 
         <!-- Reaching the store from outside: the curl examples, an iOS
-             shortcut, and the short address they can use. Filled in by
+             shortcut, lists, and the short address they can use. Filled in by
              store.js. -->
         <section class="view view-wide" data-view="curl" data-path="/store/curl" id="curl-panel" hidden>
           <h2 class="view-title" data-i18n="store.access_heading"></h2>
@@ -859,6 +859,50 @@
                        data-i18n-attr="alt:store.ios_image_alt" />
                 </div>
               </div>
+            </div>
+          </section>
+
+          <!-- Lists: a value that pushes add items to. -->
+          <section class="card" id="store-list-card" data-sign-in data-no-track>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="store.lists_heading"></h3>
+              <p class="card-text" data-i18n="store.lists_intro"></p>
+              <div class="row g-4">
+                <div class="col-lg-6">
+                  <h4 class="h6" data-i18n="store.lists_push_heading"></h4>
+                  <div class="form-text" data-i18n="store.lists_push_top"></div>
+                  <div class="link-box mb-3">
+                    <pre class="mcp-snippet"><code id="store-list-top"></code></pre>
+                    <button id="store-list-top-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
+                  </div>
+                  <div class="form-text" data-i18n="store.lists_push_end"></div>
+                  <div class="link-box mb-3">
+                    <pre class="mcp-snippet"><code id="store-list-end"></code></pre>
+                    <button id="store-list-end-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
+                  </div>
+                  <div class="form-text" data-i18n="store.lists_push_max"></div>
+                  <div class="link-box mb-3">
+                    <pre class="mcp-snippet"><code id="store-list-max"></code></pre>
+                    <button id="store-list-max-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
+                  </div>
+                </div>
+                <div class="col-lg-6">
+                  <h4 class="h6" data-i18n="store.lists_get_heading"></h4>
+                  <div class="form-text" data-i18n="store.lists_get_first"></div>
+                  <div class="link-box mb-3">
+                    <pre class="mcp-snippet"><code id="store-list-first"></code></pre>
+                    <button id="store-list-first-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
+                  </div>
+                  <div class="form-text" data-i18n="store.lists_get_last"></div>
+                  <div class="link-box mb-3">
+                    <pre class="mcp-snippet"><code id="store-list-last"></code></pre>
+                    <button id="store-list-last-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
+                  </div>
+                  <p class="form-text" data-i18n="store.lists_index_note"></p>
+                </div>
+              </div>
+              <p class="form-text" data-i18n="store.lists_shortcut_note"></p>
+              <p id="store-list-note" class="form-text mb-0"></p>
             </div>
           </section>
 

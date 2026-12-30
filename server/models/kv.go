@@ -79,7 +79,13 @@ type KV struct {
 	// Appended says the last write was an append. A run of them keeps one
 	// version, see keepKVVersionTx.
 	Appended bool `json:"appended,omitempty"`
+	// Pushed says the last write was a push to a list (kv_list.go). A run of
+	// them keeps one version too, while no item is dropped.
+	Pushed bool `json:"pushed,omitempty"`
 	SoftDelete
+	// pushed is the item of the push being written, for the watches. It is
+	// not stored.
+	pushed *string
 }
 
 // CurrentRevision is the value's revision: 1 for one stored before there were
@@ -156,8 +162,8 @@ func GetKV( store *db.Store , user_id uint64 , key string ) ( kv *KV , err error
 // is there.
 func SetKV( store *db.Store , user_id uint64 , key string , value []byte , by string , limits KVLimits , expect *uint64 ) ( kv *KV , created bool , err error ) {
 	if err = CheckKVValue( value , limits ); err != nil { return }
-	kv , created , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , _ *KV ) ( next string , appended bool , edit_err error ) {
-		next = string( value )
+	kv , created , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , _ *KV ) ( next kvEdit , edit_err error ) {
+		next.value = string( value )
 		return
 	} )
 	return
@@ -167,14 +173,14 @@ func SetKV( store *db.Store , user_id uint64 , key string , value []byte , by st
 // creating the key when it is not there. The size limit is the whole value's.
 func AppendKV( store *db.Store , user_id uint64 , key string , text []byte , by string , limits KVLimits , expect *uint64 ) ( kv *KV , created bool , err error ) {
 	if err = CheckKVValue( text , limits ); err != nil { return }
-	kv , created , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , current *KV ) ( next string , appended bool , edit_err error ) {
-		appended = true
-		if current != nil { next = current.Value }
-		if len( next ) + len( text ) > limits.MaxValueBytes {
+	kv , created , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , current *KV ) ( next kvEdit , edit_err error ) {
+		next.appended = true
+		if current != nil { next.value = current.Value }
+		if len( next.value ) + len( text ) > limits.MaxValueBytes {
 			edit_err = ErrKVTooBig
 			return
 		}
-		next += string( text )
+		next.value += string( text )
 		return
 	} )
 	return
@@ -192,7 +198,7 @@ func ReplaceKV( store *db.Store , user_id uint64 , key string , find string , re
 		err = ErrKVNotText
 		return
 	}
-	kv , _ , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , current *KV ) ( next string , appended bool , edit_err error ) {
+	kv , _ , err = writeKV( store , user_id , key , by , limits , expect , func( _ *db.Tx , current *KV ) ( next kvEdit , edit_err error ) {
 		if current == nil {
 			edit_err = ErrKVNotFound
 			return
@@ -208,7 +214,7 @@ func ReplaceKV( store *db.Store , user_id uint64 , key string , find string , re
 		case len( current.Value ) + replaced * ( len( replacement ) - len( find ) ) > limits.MaxValueBytes:
 			edit_err = ErrKVTooBig
 		default:
-			next = strings.ReplaceAll( current.Value , find , replacement )
+			next.value = strings.ReplaceAll( current.Value , find , replacement )
 		}
 		return
 	} )
@@ -216,10 +222,18 @@ func ReplaceKV( store *db.Store , user_id uint64 , key string , find string , re
 	return
 }
 
+// kvEdit is what an edit makes of a value: the new text, and whether it was
+// an append or a push (then pushed is the item).
+type kvEdit struct {
+	value    string
+	appended bool
+	pushed   *string
+}
+
 // writeKV is every write through the API, in one transaction: it hands edit
 // the live value (nil when there is none) and stores what edit answers,
 // keeping the value it replaces as a version (kv_history.go).
-func writeKV( store *db.Store , user_id uint64 , key string , by string , limits KVLimits , expect *uint64 , edit func( tx *db.Tx , current *KV ) ( next string , appended bool , err error ) ) ( kv *KV , created bool , err error ) {
+func writeKV( store *db.Store , user_id uint64 , key string , by string , limits KVLimits , expect *uint64 , edit func( tx *db.Tx , current *KV ) ( next kvEdit , err error ) ) ( kv *KV , created bool , err error ) {
 	if ValidKVKey( key ) == false {
 		err = ErrKVKey
 		return
@@ -245,9 +259,9 @@ func writeKV( store *db.Store , user_id uint64 , key string , by string , limits
 				return
 			}
 		}
-		next , appended , tx_err := edit( tx , current )
+		next , tx_err := edit( tx , current )
 		if tx_err != nil { return }
-		made := &KV{ UserID: user_id , Key: key , Value: next , CreatedAt: now , UpdatedAt: now , UpdatedBy: by , Appended: appended }
+		made := &KV{ UserID: user_id , Key: key , Value: next.value , CreatedAt: now , UpdatedAt: now , UpdatedBy: by , Appended: next.appended , Pushed: next.pushed != nil , pushed: next.pushed }
 		if current != nil {
 			made.CreatedAt = current.CreatedAt
 		} else {

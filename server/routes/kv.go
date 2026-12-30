@@ -65,6 +65,30 @@ func ( tail kvTail ) check() ( err error ) {
 	return
 }
 
+// kvRead is what to read of a value: all of it, its end, or one item of a list.
+type kvRead struct {
+	kvTail
+	Index *int `json:"index,omitempty" query:"index" jsonschema_description:"Only this item, when the value is a list (a JSON array, as pushes make): 0 is the first, -1 the last. Not together with tail_lines or tail_bytes." error:"index must be a whole number"`
+}
+
+// part is what of kv was asked for. items is the length of the list, set only
+// when an index was given.
+func ( read kvRead ) part( kv *models.KV ) ( text string , partial bool , items int , err error ) {
+	if err = read.check(); err != nil { return }
+	if read.Index == nil {
+		text , partial = models.TailKV( kv.Value , read.TailLines , read.TailBytes )
+		return
+	}
+	if read.TailLines > 0 || read.TailBytes > 0 {
+		err = refuse( fiber.StatusBadRequest , "give index or tail_lines or tail_bytes, not both" )
+		return
+	}
+	text , items , item_err := models.KVItem( kv.Value , *read.Index )
+	if item_err != nil { err = kvRefusal( item_err ) }
+	partial = true
+	return
+}
+
 // kvRow is a value's details without the value, for lists.
 type kvRow struct {
 	Key       string    `json:"key"`
@@ -86,7 +110,8 @@ func newKVRow( kv *models.KV ) ( row kvRow ) {
 type kvValueReply struct {
 	kvRow
 	Value   string `json:"value"`
-	Partial bool   `json:"partial,omitempty" jsonschema_description:"True when value is only the end of it, as tail_lines or tail_bytes asked. size is always the whole value's."`
+	Partial bool   `json:"partial,omitempty" jsonschema_description:"True when value is only a part of it, as tail_lines, tail_bytes or index asked. size is always the whole value's."`
+	Items   int    `json:"items,omitempty" jsonschema_description:"How many items the list has, when index was given."`
 }
 
 func ( kvValueReply ) APIName() ( name string ) { name = "StoredValue"; return }
@@ -101,6 +126,7 @@ type kvSetReply struct {
 	Ok bool `json:"ok"`
 	kvRow
 	Created bool `json:"created" jsonschema_description:"True when the key was not there before."`
+	Items   int  `json:"items,omitempty" jsonschema_description:"How many items the list has now, after a push."`
 }
 
 // kvWriter is how a write came in, for UpdatedBy: never the credential.
@@ -125,9 +151,9 @@ func kvRefusal( cause error ) ( err error ) {
 		err = refuse( fiber.StatusBadRequest , cause.Error() )
 	case errors.Is( cause , models.ErrKVTooBig ):
 		err = refuse( fiber.StatusRequestEntityTooLarge , cause.Error() )
-	case errors.Is( cause , models.ErrKVLimit ) || errors.Is( cause , models.ErrKVNoMatch ):
+	case errors.Is( cause , models.ErrKVLimit ) || errors.Is( cause , models.ErrKVNoMatch ) || errors.Is( cause , models.ErrKVNotList ):
 		err = refuse( fiber.StatusConflict , cause.Error() )
-	case errors.Is( cause , models.ErrKVNotFound ) || errors.Is( cause , models.ErrKVVersionNotFound ):
+	case errors.Is( cause , models.ErrKVNotFound ) || errors.Is( cause , models.ErrKVNoItem ) || errors.Is( cause , models.ErrKVVersionNotFound ):
 		err = refuse( fiber.StatusNotFound , cause.Error() )
 	default:
 		err = cause
@@ -154,6 +180,18 @@ func ( handlers *Handlers ) appendKV( c fiber.Ctx , key string , text []byte , e
 		return
 	}
 	reply = handlers.kvWritten( c , "value appended to" , kv , created )
+	return
+}
+
+// pushKV is every push, from either door. to is "top" or "end".
+func ( handlers *Handlers ) pushKV( c fiber.Ctx , key string , text []byte , to string , keep int , expect *uint64 ) ( reply *kvSetReply , err error ) {
+	kv , created , items , push_err := models.PushKV( handlers.store( c ) , security.UserFrom( c ).ID , key , text , to == "top" , keep , kvWriter( c ) , handlers.kvLimits() , expect )
+	if push_err != nil {
+		err = kvRefusal( push_err )
+		return
+	}
+	reply = handlers.kvWritten( c , "value pushed to" , kv , created )
+	reply.Items = items
 	return
 }
 
@@ -185,7 +223,7 @@ func ( handlers *Handlers ) deleteKV( c fiber.Ctx , key string ) ( reply *okRepl
 
 type getKVRequest struct {
 	kvKeyPath
-	kvTail
+	kvRead
 }
 
 // putRawKVRequest is kvExpect in the query: the body is the value.
@@ -196,7 +234,9 @@ type putRawKVRequest struct {
 
 type postRawKVRequest struct {
 	putRawKVRequest
-	Append bool `json:"append,omitempty" query:"append" jsonschema_description:"true adds the body to the end of the value instead of replacing it." error:"append must be true or false"`
+	Append bool   `json:"append,omitempty" query:"append" jsonschema_description:"true adds the body to the end of the value instead of replacing it." error:"append must be true or false"`
+	Push   string `json:"push,omitempty" query:"push" jsonschema:"enum=top,enum=end" jsonschema_description:"Add the body as one item to the list under key, at its top or its end, instead of replacing the value. Not together with append." error:"push must be top or end"`
+	Max    int    `json:"max,omitempty" query:"max" jsonschema:"minimum=1" jsonschema_description:"With push: keep only this many items, dropping them from the other end." error:"max must be 1 or more"`
 }
 
 // kvRevisionHeader carries the revision where the body is the bare value.
@@ -209,22 +249,23 @@ const kvRevisionHeader = "X-Revision"
 //     tag="Store", feature="kv", reply_type="text/plain",
 //     description="The value stored under key, exactly as it was set, as text/plain. A key that is not "
 //         "there is a 404 (JSON, like every refusal). The X-Revision header is its revision, for if_revision. "
-//         "tail_lines or tail_bytes reads only the end.",
+//         "tail_lines or tail_bytes reads only the end. When the value is a list, index reads one item: 0 is the "
+//         "first, -1 the last; 404 when there is no such item, 409 when the value is not a list.",
 //     reply_description="The value",
 //     mcp_http="The plain-text door for curl. Agents use kv_get, which answers the same value in JSON.",
 // )
 func ( handlers *Handlers ) getRawKV( c fiber.Ctx , in *getKVRequest ) ( err error ) {
-	if err = in.check(); err != nil { return }
 	kv , get_err := models.GetKV( handlers.store( c ) , security.UserFrom( c ).ID , in.Key )
 	if get_err != nil {
 		err = kvRefusal( get_err )
 		return
 	}
+	text , _ , _ , err := in.part( kv )
+	if err != nil { return }
 	c.Set( fiber.HeaderContentType , fiber.MIMETextPlainCharsetUTF8 )
 	c.Set( fiber.HeaderCacheControl , "private, no-store" )
 	c.Set( kvRevisionHeader , strconv.FormatUint( kv.CurrentRevision() , 10 ) )
-	tail , _ := models.TailKV( kv.Value , in.TailLines , in.TailBytes )
-	err = c.SendString( tail )
+	err = c.SendString( text )
 	return
 }
 
@@ -250,12 +291,24 @@ func ( handlers *Handlers ) putRawKV( c fiber.Ctx , in *putRawKVRequest ) ( repl
 // @route("POST /api/kv/{key}", summary="Set a value from plain text (POST)",
 //     tag="Store", feature="kv", body_type="text/plain", errors=(409, 413),
 //     description="Store the raw body under key, creating it or replacing what is there. "
-//         "Same as PUT to the same address, except that append=true adds the body to the end instead. 409 once "
-//         "the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
+//         "Same as PUT to the same address, except that append=true adds the body to the end instead, and "
+//         "push=top or push=end adds it as one item to a list. A list is a JSON array: the first push makes it, max "
+//         "keeps it to that many items, and GET with index reads one. 409 for a push to a value that is not a list, "
+//         "once the account keeps kv.max_keys_per_account keys, or when if_revision is not the value's revision any more.",
 //     mcp_http="The plain-text door for curl. Agents use kv_set, which takes the value in JSON.",
 // )
 func ( handlers *Handlers ) postRawKV( c fiber.Ctx , in *postRawKVRequest ) ( reply *kvSetReply , err error ) {
-	if in.Append {
+	switch {
+	case in.Append && in.Push != "":
+		err = refuse( fiber.StatusBadRequest , "give append or push, not both" )
+		return
+	case in.Max > 0 && in.Push == "":
+		err = refuse( fiber.StatusBadRequest , "max goes with push" )
+		return
+	case in.Push != "":
+		reply , err = handlers.pushKV( c , in.Key , c.Body() , in.Push , in.Max , in.IfRevision )
+		return
+	case in.Append:
 		reply , err = handlers.appendKV( c , in.Key , c.Body() , in.IfRevision )
 		return
 	}
@@ -312,18 +365,20 @@ func ( handlers *Handlers ) listKV( c fiber.Ctx , in *listKVRequest ) ( reply *l
 // @route("GET /api/store/{key}", summary="Get a value",
 //     tag="Store", feature="kv",
 //     description="The value stored under key, with its size, its revision and when it was made and last set. "
-//         "tail_lines or tail_bytes reads only the end of it.",
+//         "tail_lines or tail_bytes reads only the end of it. When it is a list, index reads one item: 0 is the "
+//         "first, -1 the last; 404 when there is no such item, 409 when the value is not a list.",
 //     mcp="kv_get", read_only=True, enabled=handlers.kvOn,
 // )
 func ( handlers *Handlers ) getKV( c fiber.Ctx , in *getKVRequest ) ( reply *kvValueReply , err error ) {
-	if err = in.check(); err != nil { return }
 	kv , get_err := models.GetKV( handlers.store( c ) , security.UserFrom( c ).ID , in.Key )
 	if get_err != nil {
 		err = kvRefusal( get_err )
 		return
 	}
+	text , partial , items , err := in.part( kv )
+	if err != nil { return }
 	reply = newKVValueReply( kv )
-	reply.Value , reply.Partial = models.TailKV( kv.Value , in.TailLines , in.TailBytes )
+	reply.Value , reply.Partial , reply.Items = text , partial , items
 	return
 }
 
@@ -361,6 +416,29 @@ type appendKVRequest struct {
 // )
 func ( handlers *Handlers ) postAppendKV( c fiber.Ctx , in *appendKVRequest ) ( reply *kvSetReply , err error ) {
 	reply , err = handlers.appendKV( c , in.Key , []byte( in.Value ) , in.IfRevision )
+	return
+}
+
+type pushKVRequest struct {
+	kvKeyPath
+	kvExpect
+	Value string `json:"value" jsonschema_description:"The text of the new item, exactly as given. It may have several lines." error:"value must be a string"`
+	To    string `json:"to,omitempty" jsonschema:"enum=top,enum=end" jsonschema_description:"Where the item goes. Default top, where index 0 is the newest; at the end, index -1 is." error:"to must be top or end"`
+	Max   int    `json:"max,omitempty" jsonschema:"minimum=1" jsonschema_description:"Keep only this many items, dropping them from the other end." error:"max must be 1 or more"`
+}
+
+// @route("POST /api/store/{key}/push", summary="Push to a list",
+//     tag="Store", feature="kv", errors=(409, 413),
+//     description="Add one item to the list stored under key, making the list when the key is not there. A list is "
+//         "a value that is a JSON array; kv_get with index reads one item of it. Two pushes at once both land. 409 "
+//         "when the value is not a list, 413 when it would be over kv.max_value_bytes. A run of pushes keeps one "
+//         "version, the value before the first, and one more for each push that drops an item.",
+//     mcp="kv_push", enabled=handlers.kvOn,
+// )
+func ( handlers *Handlers ) postPushKV( c fiber.Ctx , in *pushKVRequest ) ( reply *kvSetReply , err error ) {
+	to := in.To
+	if to == "" { to = "top" }
+	reply , err = handlers.pushKV( c , in.Key , []byte( in.Value ) , to , in.Max , in.IfRevision )
 	return
 }
 

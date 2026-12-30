@@ -78,6 +78,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`kv_get`](#kv_get) | [`GET /api/store/{key}`](api.md#get-apistorekey) | any key | Get a value |
 | [`kv_history`](#kv_history) | [`GET /api/store/{key}/history`](api.md#get-apistorekeyhistory) | any key | List a value's versions |
 | [`kv_list`](#kv_list) | [`GET /api/store`](api.md#get-apistore) | any key | List your keys |
+| [`kv_push`](#kv_push) | [`POST /api/store/{key}/push`](api.md#post-apistorekeypush) | any key | Push to a list |
 | [`kv_replace`](#kv_replace) | [`POST /api/store/{key}/replace`](api.md#post-apistorekeyreplace) | any key | Find and replace in a value |
 | [`kv_restore`](#kv_restore) | [`POST /api/store/{key}/restore`](api.md#post-apistorekeyrestore) | any key | Restore a deleted value |
 | [`kv_restore_bulk`](#kv_restore_bulk) | [`POST /api/bulk/store/restore`](api.md#post-apibulkstorerestore) | any key | Restore a deleted value, for many at once |
@@ -1260,7 +1261,7 @@ Runs kv_delete once per item: items holds each call's arguments, shared the argu
 
 ## kv_get
 
-The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it.
+The value stored under key, with its size, its revision and when it was made and last set. tail_lines or tail_bytes reads only the end of it. When it is a list, index reads one item: 0 is the first, -1 the last; 404 when there is no such item, 409 when the value is not a list.
 
 |  |  |
 |---|---|
@@ -1272,6 +1273,7 @@ The value stored under key, with its size, its revision and when it was made and
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `index` | integer or null | no |  | Only this item, when the value is a list (a JSON array, as pushes make): 0 is the first, -1 the last. Not together with tail_lines or tail_bytes. |
 | `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
 | `tail_bytes` | integer | no | at least 1 | Only the last this many bytes, less any part of a character at the cut. Not together with tail_lines. |
 | `tail_lines` | integer | no | at least 1 | Only the last this many lines. |
@@ -1314,6 +1316,26 @@ Your keys, a page at a time, without their values: key, size in bytes, and when 
 | `prefix` | string | no | at most 200 characters | Keep keys that start with this. |
 | `q` | string | no | at most 200 characters | Keep keys that contain this, in any case. |
 | `sort` | string | no | one of `key`, `size`, `updated_at`, `created_at` | Field to sort the whole list by. Default key. |
+
+## kv_push
+
+Add one item to the list stored under key, making the list when the key is not there. A list is a value that is a JSON array; kv_get with index reads one item of it. Two pushes at once both land. 409 when the value is not a list, 413 when it would be over kv.max_value_bytes. A run of pushes keeps one version, the value before the first, and one more for each push that drops an item.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/store/{key}/push`](api.md#post-apistorekeypush) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `if_revision` | integer or null | no | at least 0 | Write only if the value is still at this revision, the one you read; 409 if it is not. 0: only if there is no such key. |
+| `key` | string | yes | 1 to 200 characters | The key: 1-200 letters, digits and . _ ~ : @ - |
+| `max` | integer | no | at least 1 | Keep only this many items, dropping them from the other end. |
+| `to` | string | no | one of `top`, `end` | Where the item goes. Default top, where index 0 is the newest; at the end, index -1 is. |
+| `value` | string | yes |  | The text of the new item, exactly as given. It may have several lines. |
 
 ## kv_replace
 
@@ -1662,7 +1684,7 @@ Send an alert to the account's phone through Pushover or iPB when a value change
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
-| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `added_only` | boolean | no |  | On an append or a push, test only the text that was added. Not with start or stop. |
 | `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
 | `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
 | `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
@@ -1779,7 +1801,7 @@ Replaces everything the watch was set to: send the whole of it, not only what ch
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
-| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `added_only` | boolean | no |  | On an append or a push, test only the text that was added. Not with start or stop. |
 | `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
 | `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
 | `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
@@ -1790,7 +1812,7 @@ Replaces everything the watch was set to: send the whole of it, not only what ch
 | `conditions[].value` | string | no | at most 1000 characters | What to compare with, as text, numbers too. The low end for between. |
 | `cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
 | `expect` | object or null | no |  | What you think it has now. Answers 409 if it has something else. |
-| `expect.added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `expect.added_only` | boolean | no |  | On an append or a push, test only the text that was added. Not with start or stop. |
 | `expect.any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
 | `expect.channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
 | `expect.conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |

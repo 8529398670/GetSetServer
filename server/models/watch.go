@@ -110,7 +110,7 @@ type WatchSpec struct {
 
 	Conditions []WatchCondition `json:"conditions,omitempty" jsonschema:"maxItems=10" jsonschema_description:"Tests of the value. They filter write, change and create, and are what start and stop go by."`
 	Any        bool             `json:"any,omitempty" jsonschema_description:"One condition is enough. Left out, all of them must hold."`
-	AddedOnly  bool             `json:"added_only,omitempty" jsonschema_description:"On an append, test only the text that was added. Not with start or stop."`
+	AddedOnly  bool             `json:"added_only,omitempty" jsonschema_description:"On an append or a push, test only the text that was added. Not with start or stop."`
 
 	On           []string `json:"on,omitempty" jsonschema:"maxItems=7" jsonschema_description:"When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without."`
 	QuietMinutes int      `json:"quiet_minutes,omitempty" jsonschema:"minimum=0,maximum=527040" jsonschema_description:"For quiet: how many minutes without a write. One key only, not a prefix."`
