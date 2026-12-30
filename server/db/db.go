@@ -51,6 +51,12 @@ const (
 	// BucketKVHistory holds the earlier versions of those values:
 	// <user id, 8 bytes><name><0><revision, 8 bytes>. See models/kv_history.go.
 	BucketKVHistory   = "kv_history"
+	// BucketWatches is what accounts want alerts about, BucketAlerts the
+	// alerts outbox, and BucketAlertSettings where they go. See
+	// models/watch.go, alert.go and alert_settings.go.
+	BucketWatches       = "watches"
+	BucketAlerts        = "alerts"
+	BucketAlertSettings = "alert_settings"
 	// BucketViewLinks holds read-only links to one account. See models/view_link.go.
 	BucketViewLinks   = "view_links"
 	// BucketMirrors and BucketMirrorLinks keep copies of one account's data
@@ -66,7 +72,7 @@ const (
 	BucketSchema      = "schema"
 )
 
-var bucketNames = []string{ BucketUsers , BucketSessions , BucketLoginTokens , BucketAPIKeys , BucketInviteLinks , BucketSignInChallenges , BucketJobs , BucketWebhooks , BucketWebhookDeliveries , BucketFiles , BucketIPNames , BucketKV , BucketKVHistory , BucketViewLinks , BucketMirrors , BucketMirrorLinks , BucketInstances , BucketMeta , BucketSchema }
+var bucketNames = []string{ BucketUsers , BucketSessions , BucketLoginTokens , BucketAPIKeys , BucketInviteLinks , BucketSignInChallenges , BucketJobs , BucketWebhooks , BucketWebhookDeliveries , BucketFiles , BucketIPNames , BucketKV , BucketKVHistory , BucketWatches , BucketAlerts , BucketAlertSettings , BucketViewLinks , BucketMirrors , BucketMirrorLinks , BucketInstances , BucketMeta , BucketSchema }
 
 type Store struct {
 	bolt          *bolt.DB

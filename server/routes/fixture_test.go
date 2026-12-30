@@ -82,6 +82,8 @@ func newAuthFixture( t *testing.T ) ( fixture *authFixture ) {
 		TwoFactorEnabled: true,
 		InviteLinksEnabled: true,
 		Webhooks:         config.WebhooksConfig{ Enabled: true },
+		KV:               config.KVConfig{ Enabled: true , MaxValueBytes: 4096 , MaxKeysPerAccount: 100 , MaxVersionsPerKey: 5 },
+		Alerts:           config.AlertsConfig{ Enabled: true , MaxWatchesPerAccount: 5 , MaxPerAccountPerHour: 60 },
 		SessionTTL:       time.Hour,
 	}
 	manager , store , owner := testInstance( t , cfg )

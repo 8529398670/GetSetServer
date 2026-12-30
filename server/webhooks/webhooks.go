@@ -8,8 +8,8 @@
 // and through a resend. The X-Webhook-Delivery header is a new value for a
 // resend, so it is not the thing to dedupe on.
 //
-// This is the only code in the template that calls an address someone typed,
-// which makes it the one place a server-side request forgery could start. The
+// This and server/alerts, which uses the same client and check, are the only
+// code that calls an address someone typed, which makes this the one place a server-side request forgery could start. The
 // address is checked when it is saved and when it is used, and the check that
 // counts is on the address actually dialled, after DNS: a name that resolves
 // to something public today and 169.254.169.254 tomorrow gets nowhere.
@@ -183,8 +183,9 @@ func ( dispatcher *Dispatcher ) nudge() {
 	}
 }
 
-// client is built per run, so a change to the settings applies to the next one.
-func client( settings config.WebhooksConfig ) ( result *http.Client ) {
+// NewClient is built per run, so a change to the settings applies to the next one.
+// server/alerts sends to the iPB server through it too.
+func NewClient( settings config.WebhooksConfig ) ( result *http.Client ) {
 	dialer := &net.Dialer{ Timeout: settings.Timeout }
 	if settings.AllowPrivateTargets == false {
 		// Control runs after DNS, with the address about to be dialled.
@@ -237,9 +238,7 @@ func send( http_client *http.Client , hook *models.Webhook , secret string , del
 
 	response , err := http_client.Do( request )
 	if err != nil {
-		var wrapped *url.Error
-		if errors.As( err , &wrapped ) { err = wrapped.Err }
-		failure = err.Error()
+		failure = Cause( err )
 		return
 	}
 	defer response.Body.Close()
@@ -248,6 +247,14 @@ func send( http_client *http.Client , hook *models.Webhook , secret string , del
 	if status < 200 || status > 299 {
 		failure = "status " + strconv.Itoa( status )
 	}
+	return
+}
+
+// Cause is why a request failed, without the address the http package quotes.
+func Cause( err error ) ( reason string ) {
+	var wrapped *url.Error
+	if errors.As( err , &wrapped ) { err = wrapped.Err }
+	reason = err.Error()
 	return
 }
 
@@ -263,7 +270,7 @@ func ( dispatcher *Dispatcher ) Run() ( note string , err error ) {
 		note = "switched off"
 		return
 	}
-	http_client := client( cfg.Webhooks )
+	http_client := NewClient( cfg.Webhooks )
 	sent , failed := 0 , 0
 	failures := dispatcher.instances.EachScope( func( scope string , store *db.Store ) ( run_err error ) {
 		store_sent , store_failed , run_err := sendDue( store , http_client , cfg )

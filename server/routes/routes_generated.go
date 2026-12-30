@@ -534,6 +534,38 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Role: apidoc.Admin,
 		Errors: []int{ 400 , 401 , 403 , 404 },
 	} , handlers.revokeUserViewLink , handlers.Guard.RequireAdmin )
+	apidoc.Mount( app , "GET" , "/api/alert-settings" , apidoc.Op{
+		Summary: "Where your alerts go",
+		Description: "Which keys are set. The keys themselves are never shown again.",
+		Tag: "Alerts",
+		Access: apidoc.SessionOnly,
+		Feature: "alerts",
+		Errors: []int{ 401 , 403 , 404 },
+	} , handlers.getAlertSettings , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin , handlers.Guard.RequireSession )
+	apidoc.Mount( app , "POST" , "/api/alert-settings" , apidoc.Op{
+		Summary: "Set where your alerts go",
+		Description: "Stored encrypted. A field left out keeps what is saved.",
+		Tag: "Alerts",
+		Access: apidoc.SessionOnly,
+		Feature: "alerts",
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.setAlertSettings , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin , handlers.Guard.RequireSession )
+	apidoc.Mount( app , "POST" , "/api/alert-settings/test" , apidoc.Op{
+		Summary: "Send yourself a test alert",
+		Description: "Queues it; GET /api/alerts shows how it went.",
+		Tag: "Alerts",
+		Access: apidoc.SessionOnly,
+		Feature: "alerts",
+		Status: 202,
+		Errors: []int{ 400 , 401 , 403 , 404 , 429 },
+	} , handlers.testAlert , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin , handlers.Guard.RequireSession )
+	apidoc.Mount( app , "GET" , "/api/alerts" , apidoc.Op{
+		Summary: "Recent alerts",
+		Description: "Your alerts of the last seven days, newest first, one row for each channel, and whether each arrived.",
+		Tag: "Alerts",
+		Feature: "alerts",
+		Errors: []int{ 400 , 401 , 404 },
+	} , handlers.listAlerts , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin )
 	apidoc.MountStream( app , "GET" , "/api/api.json" , apidoc.Op{
 		Summary: "This document",
 		Tag: "Monitoring",
@@ -1004,6 +1036,22 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Tag: "Account",
 		Errors: []int{ 401 },
 	} , handlers.getMe , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "GET" , "/api/owner/alert-settings" , apidoc.Op{
+		Summary: "What everyone's alerts are sent with",
+		Tag: "Owner",
+		Access: apidoc.SessionOnly,
+		Role: apidoc.Owner,
+		Feature: "alerts",
+		Errors: []int{ 404 },
+	} , handlers.getServerAlertSettings , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireOwner )
+	apidoc.Mount( app , "POST" , "/api/owner/alert-settings" , apidoc.Op{
+		Summary: "Set what everyone's alerts are sent with",
+		Tag: "Owner",
+		Access: apidoc.SessionOnly,
+		Role: apidoc.Owner,
+		Feature: "alerts",
+		Errors: []int{ 400 , 403 , 404 },
+	} , handlers.setServerAlertSettings , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireOwner )
 	apidoc.Mount( app , "POST" , "/api/owner/control" , apidoc.Op{
 		Summary: "Go back to the Instances screen",
 		Tag: "Instances",
@@ -1466,6 +1514,57 @@ func ( handlers *Handlers ) mountDeclared( app *fiber.App ) {
 		Access: apidoc.Public,
 		Errors: []int{ 400 , 403 , 409 },
 	} , handlers.redeemViewLink , sameOrigin( loginElsewhere ) )
+	apidoc.Mount( app , "GET" , "/api/watches" , apidoc.Op{
+		Summary: "List your watches",
+		Description: "What you are alerted about: each watch's key, conditions and events.",
+		Tag: "Alerts",
+		Feature: "alerts",
+		Errors: []int{ 400 , 401 , 404 },
+	} , handlers.listWatches , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/watches" , apidoc.Op{
+		Summary: "Watch a key",
+		Description: "Send an alert to the account's phone through Pushover or iPB when a value changes. on says when: start and stop go by the conditions (the value begins to match, or no longer does), create, change and write are writes the conditions let through, delete and quiet ignore them. One write sends at most one alert per watch. Example: key temp, conditions [{op: gt, value: 80}], on [start, stop].",
+		Tag: "Alerts",
+		Feature: "alerts",
+		Status: 201,
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 },
+	} , handlers.createWatch , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/watches/{watch_id}" , apidoc.Op{
+		Summary: "Change a watch",
+		Description: "Replaces everything the watch was set to: send the whole of it, not only what changes. Its cooldown starts over, and quiet counts from now.",
+		Tag: "Alerts",
+		Feature: "alerts",
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 },
+	} , handlers.setWatch , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/watches/{watch_id}/delete" , apidoc.Op{
+		Summary: "Delete a watch",
+		Description: "It can be put back for ten minutes.",
+		Tag: "Alerts",
+		Feature: "alerts",
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.deleteWatch , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/watches/{watch_id}/enabled" , apidoc.Op{
+		Summary: "Switch a watch on or off",
+		Description: "A watch that is off sends nothing. Switched on, quiet counts from now.",
+		Tag: "Alerts",
+		Feature: "alerts",
+		Errors: []int{ 400 , 401 , 403 , 404 },
+	} , handlers.setWatchEnabled , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/watches/{watch_id}/restore" , apidoc.Op{
+		Summary: "Restore a deleted watch",
+		Description: "Put back a watch deleted in the last ten minutes.",
+		Tag: "Alerts",
+		Feature: "alerts",
+		Errors: []int{ 400 , 401 , 403 , 404 , 409 },
+	} , handlers.restoreWatch , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin )
+	apidoc.Mount( app , "POST" , "/api/watches/{watch_id}/test" , apidoc.Op{
+		Summary: "Send a watch's test alert",
+		Description: "Queues a test to wherever the watch's alerts go, the value not in it. GET /api/alerts shows how it went.",
+		Tag: "Alerts",
+		Feature: "alerts",
+		Status: 202,
+		Errors: []int{ 400 , 401 , 403 , 404 , 429 },
+	} , handlers.testWatch , handlers.featureGuards()[ "alerts" ] , handlers.Guard.RequireLogin )
 	apidoc.MountStream( app , "DELETE" , "/mcp" , apidoc.Op{
 		Summary: "Refused: this server keeps no sessions",
 		Tag: "Monitoring",
@@ -1822,6 +1921,13 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Description: "Runs the mirror's sync now and answers with it; the sync also runs on its own every 30 seconds or so.",
 		AdminOnly: true,
 	} , nil ) )
+	server.Register( mcp.ForRoute( "GET /api/alerts" , handlers.listAlerts , mcp.Tool{
+		Name: "alert_list",
+		Title: "Recent alerts",
+		Description: "Your alerts of the last seven days, newest first, one row for each channel, and whether each arrived.",
+		ReadOnly: true,
+		Enabled: handlers.alertsOn,
+	} , nil ) )
 	server.Register( mcp.ForRoute( "POST /api/account/login-link/cancel" , handlers.cancelMyLoginLink , mcp.Tool{
 		Name: "cancel_my_login_link",
 		Title: "Stop your own login link working",
@@ -2049,6 +2155,50 @@ func ( handlers *Handlers ) registerDeclaredTools( server *mcp.Server ) {
 		Name: "set_themes",
 		Title: "Replace your own themes",
 		Description: "Replace your whole list of color themes (1 to 40) and pick the one you use. themes: null goes back to following the app's defaults. A theme is the Theme schema in the API reference (config/api.json): id, name, mode light|dark, accent, second, and optional colors as #rrggbb. whoami shows the current list.",
+	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/watches" , handlers.createWatch , mcp.Tool{
+		Name: "watch_create",
+		Title: "Watch a key",
+		Description: "Send an alert to the account's phone through Pushover or iPB when a value changes. on says when: start and stop go by the conditions (the value begins to match, or no longer does), create, change and write are writes the conditions let through, delete and quiet ignore them. One write sends at most one alert per watch. Example: key temp, conditions [{op: gt, value: 80}], on [start, stop]. The account's owner sets where alerts go on the Alerts screen; alert_list shows whether they arrive.",
+		Enabled: handlers.alertsOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/watches/{watch_id}/delete" , handlers.deleteWatch , mcp.Tool{
+		Name: "watch_delete",
+		Title: "Delete a watch",
+		Description: "It can be put back for ten minutes. watch_restore brings it back.",
+		Destructive: true,
+		Enabled: handlers.alertsOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "GET /api/watches" , handlers.listWatches , mcp.Tool{
+		Name: "watch_list",
+		Title: "List your watches",
+		Description: "What you are alerted about: each watch's key, conditions and events.",
+		ReadOnly: true,
+		Enabled: handlers.alertsOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/watches/{watch_id}/restore" , handlers.restoreWatch , mcp.Tool{
+		Name: "watch_restore",
+		Title: "Restore a deleted watch",
+		Description: "Put back a watch deleted in the last ten minutes.",
+		Enabled: handlers.alertsOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/watches/{watch_id}/enabled" , handlers.setWatchEnabled , mcp.Tool{
+		Name: "watch_set_enabled",
+		Title: "Switch a watch on or off",
+		Description: "A watch that is off sends nothing. Switched on, quiet counts from now.",
+		Enabled: handlers.alertsOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/watches/{watch_id}/test" , handlers.testWatch , mcp.Tool{
+		Name: "watch_test",
+		Title: "Send a watch's test alert",
+		Description: "Queues a test to wherever the watch's alerts go, the value not in it. GET /api/alerts shows how it went.",
+		Enabled: handlers.alertsOn,
+	} , nil ) )
+	server.Register( mcp.ForRoute( "POST /api/watches/{watch_id}" , handlers.setWatch , mcp.Tool{
+		Name: "watch_update",
+		Title: "Change a watch",
+		Description: "Replaces everything the watch was set to: send the whole of it, not only what changes. Its cooldown starts over, and quiet counts from now.",
+		Enabled: handlers.alertsOn,
 	} , nil ) )
 	server.Register( mcp.ForRoute( "GET /api/me" , handlers.getMe , mcp.Tool{
 		Name: "whoami",

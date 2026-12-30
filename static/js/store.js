@@ -323,6 +323,14 @@ const Store = {
   },
 
   renderRow( row ) {
+    // Opens the Alerts screen's new-watch form on this key. Not offered with
+    // alerts off, and not to a viewer (data-write).
+    const alertButton = this.me.alerts_enabled === false ? null : Dom.el( "button" , {
+      class: "btn btn-sm btn-outline-secondary",
+      attrs: { type: "button" , "data-write": "" },
+      text: I18n.get( "store.alert_button" ),
+      on: { click: () => Alerts.startFor( row.key ) },
+    } );
     const cells = [
       Dom.el( "td" , { class: "text-break font-monospace" , text: row.key } ),
       Dom.el( "td" , { class: "text-nowrap" , text: Dom.size( row.size ) } ),
@@ -340,13 +348,15 @@ const Store = {
           text: I18n.get( "store.history_button" ),
           on: { click: () => this.openHistory( row ) },
         } ),
+        alertButton,
         Dom.el( "button" , {
           class: "btn btn-sm btn-outline-danger",
           attrs: { type: "button" , "data-write": "" },
           text: I18n.get( "store.delete_button" ),
           on: { click: () => this.remove( row ) },
         } ),
-      ] ) ] } ),
+      // Four stay in the row: a menu would hold only buttons a viewer cannot see.
+      ] , 4 ) ] } ),
     ];
     Dom.get( "store-table" ).querySelector( "tbody" ).appendChild( Dom.el( "tr" , { children: cells } ) );
   },

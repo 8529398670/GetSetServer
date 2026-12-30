@@ -2293,6 +2293,37 @@
     {
       "adminOnly": false,
       "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Recent alerts"
+      },
+      "description": "Your alerts of the last seven days, newest first, one row for each channel, and whether each arrived.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 200,
+            "description": "Rows to return. Default 200.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "description": "Rows to skip: the next value of the previous page.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "alert_list",
+      "route": "GET /api/alerts",
+      "title": "Recent alerts"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
         "destructiveHint": true,
         "openWorldHint": false,
         "readOnlyHint": false,
@@ -3775,6 +3806,592 @@
       "name": "set_themes",
       "route": "POST /api/account/themes",
       "title": "Replace your own themes"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Watch a key"
+      },
+      "description": "Send an alert to the account's phone through Pushover or iPB when a value changes. on says when: start and stop go by the conditions (the value begins to match, or no longer does), create, change and write are writes the conditions let through, delete and quiet ignore them. One write sends at most one alert per watch. Example: key temp, conditions [{op: gt, value: 80}], on [start, stop]. The account's owner sets where alerts go on the Alerts screen; alert_list shows whether they arrive.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "added_only": {
+            "description": "On an append, test only the text that was added. Not with start or stop.",
+            "type": "boolean"
+          },
+          "any": {
+            "description": "One condition is enough. Left out, all of them must hold.",
+            "type": "boolean"
+          },
+          "channels": {
+            "description": "pushover, ipb or both. Left out: every one the account has set up.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "type": "array"
+          },
+          "conditions": {
+            "description": "Tests of the value. They filter write, change and create, and are what start and stop go by.",
+            "items": {
+              "properties": {
+                "field": {
+                  "description": "Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value.",
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "high": {
+                  "description": "The high end, for between only. Both ends count as inside.",
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                "not": {
+                  "description": "Turn it around. A field that is not there, or text where a number is wanted, still never matches.",
+                  "type": "boolean"
+                },
+                "op": {
+                  "description": "matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there.",
+                  "enum": [
+                    "equals",
+                    "contains",
+                    "starts_with",
+                    "ends_with",
+                    "matches",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte",
+                    "between",
+                    "exists"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "description": "What to compare with, as text, numbers too. The low end for between.",
+                  "maxLength": 1000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "cooldown_minutes": {
+            "description": "After an alert, how long to say nothing more about the same event. Default 0.",
+            "maximum": 527040,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hide_value": {
+            "description": "Leave the value out of the alert.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The key to watch, or with prefix true, the start of the keys to watch.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The alert's title.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "on": {
+            "description": "When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "type": "array"
+          },
+          "prefix": {
+            "description": "Watch every key that starts with key.",
+            "type": "boolean"
+          },
+          "quiet_minutes": {
+            "description": "For quiet: how many minutes without a write. One key only, not a prefix.",
+            "maximum": 527040,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "urgency": {
+            "description": "emergency repeats until it is acknowledged, for up to an hour. Default normal.",
+            "enum": [
+              "quiet",
+              "normal",
+              "high",
+              "emergency"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "watch_create",
+      "route": "POST /api/watches",
+      "title": "Watch a key"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete a watch"
+      },
+      "description": "It can be put back for ten minutes. watch_restore brings it back.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "watch_id": {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "name": "watch_delete",
+      "route": "POST /api/watches/{watch_id}/delete",
+      "title": "Delete a watch"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List your watches"
+      },
+      "description": "What you are alerted about: each watch's key, conditions and events.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "description": "Default asc.",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "description": "Rows to return. Default 200.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "description": "Rows to skip: the next value of the previous page.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "q": {
+            "description": "Keep watches whose name or key contains this, in any case.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "sort": {
+            "description": "Field to sort the whole list by. Default newest first.",
+            "enum": [
+              "name",
+              "key",
+              "enabled",
+              "created_at",
+              "last_alert_at"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "watch_list",
+      "route": "GET /api/watches",
+      "title": "List your watches"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Restore a deleted watch"
+      },
+      "description": "Put back a watch deleted in the last ten minutes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "watch_id": {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "name": "watch_restore",
+      "route": "POST /api/watches/{watch_id}/restore",
+      "title": "Restore a deleted watch"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Switch a watch on or off"
+      },
+      "description": "A watch that is off sends nothing. Switched on, quiet counts from now.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "watch_id": {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "name": "watch_set_enabled",
+      "route": "POST /api/watches/{watch_id}/enabled",
+      "title": "Switch a watch on or off"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Send a watch's test alert"
+      },
+      "description": "Queues a test to wherever the watch's alerts go, the value not in it. GET /api/alerts shows how it went.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "watch_id": {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "name": "watch_test",
+      "route": "POST /api/watches/{watch_id}/test",
+      "title": "Send a watch's test alert"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Change a watch"
+      },
+      "description": "Replaces everything the watch was set to: send the whole of it, not only what changes. Its cooldown starts over, and quiet counts from now.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "added_only": {
+            "description": "On an append, test only the text that was added. Not with start or stop.",
+            "type": "boolean"
+          },
+          "any": {
+            "description": "One condition is enough. Left out, all of them must hold.",
+            "type": "boolean"
+          },
+          "channels": {
+            "description": "pushover, ipb or both. Left out: every one the account has set up.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "type": "array"
+          },
+          "conditions": {
+            "description": "Tests of the value. They filter write, change and create, and are what start and stop go by.",
+            "items": {
+              "properties": {
+                "field": {
+                  "description": "Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value.",
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "high": {
+                  "description": "The high end, for between only. Both ends count as inside.",
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                "not": {
+                  "description": "Turn it around. A field that is not there, or text where a number is wanted, still never matches.",
+                  "type": "boolean"
+                },
+                "op": {
+                  "description": "matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there.",
+                  "enum": [
+                    "equals",
+                    "contains",
+                    "starts_with",
+                    "ends_with",
+                    "matches",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte",
+                    "between",
+                    "exists"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "description": "What to compare with, as text, numbers too. The low end for between.",
+                  "maxLength": 1000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "cooldown_minutes": {
+            "description": "After an alert, how long to say nothing more about the same event. Default 0.",
+            "maximum": 527040,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "expect": {
+            "description": "What you think it has now. Answers 409 if it has something else.",
+            "oneOf": [
+              {
+                "properties": {
+                  "added_only": {
+                    "description": "On an append, test only the text that was added. Not with start or stop.",
+                    "type": "boolean"
+                  },
+                  "any": {
+                    "description": "One condition is enough. Left out, all of them must hold.",
+                    "type": "boolean"
+                  },
+                  "channels": {
+                    "description": "pushover, ipb or both. Left out: every one the account has set up.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 2,
+                    "type": "array"
+                  },
+                  "conditions": {
+                    "description": "Tests of the value. They filter write, change and create, and are what start and stop go by.",
+                    "items": {
+                      "properties": {
+                        "field": {
+                          "description": "Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value.",
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "high": {
+                          "description": "The high end, for between only. Both ends count as inside.",
+                          "maxLength": 1000,
+                          "type": "string"
+                        },
+                        "not": {
+                          "description": "Turn it around. A field that is not there, or text where a number is wanted, still never matches.",
+                          "type": "boolean"
+                        },
+                        "op": {
+                          "description": "matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there.",
+                          "enum": [
+                            "equals",
+                            "contains",
+                            "starts_with",
+                            "ends_with",
+                            "matches",
+                            "gt",
+                            "gte",
+                            "lt",
+                            "lte",
+                            "between",
+                            "exists"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "What to compare with, as text, numbers too. The low end for between.",
+                          "maxLength": 1000,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 10,
+                    "type": "array"
+                  },
+                  "cooldown_minutes": {
+                    "description": "After an alert, how long to say nothing more about the same event. Default 0.",
+                    "maximum": 527040,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "hide_value": {
+                    "description": "Leave the value out of the alert.",
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "description": "The key to watch, or with prefix true, the start of the keys to watch.",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The alert's title.",
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "on": {
+                    "description": "When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 7,
+                    "type": "array"
+                  },
+                  "prefix": {
+                    "description": "Watch every key that starts with key.",
+                    "type": "boolean"
+                  },
+                  "quiet_minutes": {
+                    "description": "For quiet: how many minutes without a write. One key only, not a prefix.",
+                    "maximum": 527040,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "urgency": {
+                    "description": "emergency repeats until it is acknowledged, for up to an hour. Default normal.",
+                    "enum": [
+                      "quiet",
+                      "normal",
+                      "high",
+                      "emergency"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "name"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hide_value": {
+            "description": "Leave the value out of the alert.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The key to watch, or with prefix true, the start of the keys to watch.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The alert's title.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "on": {
+            "description": "When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "type": "array"
+          },
+          "prefix": {
+            "description": "Watch every key that starts with key.",
+            "type": "boolean"
+          },
+          "quiet_minutes": {
+            "description": "For quiet: how many minutes without a write. One key only, not a prefix.",
+            "maximum": 527040,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "urgency": {
+            "description": "emergency repeats until it is acknowledged, for up to an hour. Default normal.",
+            "enum": [
+              "quiet",
+              "normal",
+              "high",
+              "emergency"
+            ],
+            "type": "string"
+          },
+          "watch_id": {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "name": "watch_update",
+      "route": "POST /api/watches/{watch_id}",
+      "title": "Change a watch"
     },
     {
       "adminOnly": false,

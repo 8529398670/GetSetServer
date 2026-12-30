@@ -13,6 +13,7 @@ import (
 var rekeyFields = map[string]map[string]string{
 	db.BucketUsers:    { "totp_secret": encryption.PurposeTOTP , "totp_pending": encryption.PurposeTOTP },
 	db.BucketWebhooks: { "secret": encryption.PurposeWebhooks },
+	db.BucketAlertSettings: { "pushover_user": encryption.PurposeAlerts , "pushover_token": encryption.PurposeAlerts , "ipb_user": encryption.PurposeAlerts , "ipb_token": encryption.PurposeAlerts },
 	db.BucketFiles:    { "key": encryption.PurposeFiles },
 }
 

@@ -159,6 +159,7 @@ func deleteUser( store *db.Store , user_id uint64 , actor_id uint64 , moved bool
 		if tx_err = deleteMirrorsForUserTx( tx , user_id ); tx_err != nil { return }
 		if tx_err = deleteChallengesForUser( tx , user_id ); tx_err != nil { return }
 		if tx_err = deleteKVForUserTx( tx , user_id ); tx_err != nil { return }
+		if tx_err = deleteAlertsForUserTx( tx , user_id ); tx_err != nil { return }
 		if target.HasPassword() { removed.Passwords = 1 }
 		// Before the key rows go: voidWhatKeysMadeTx finds the keys by
 		// account, and what they made in other accounts ends with them (S22).

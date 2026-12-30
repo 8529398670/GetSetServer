@@ -266,7 +266,8 @@ func writeKV( store *db.Store , user_id uint64 , key string , by string , limits
 		if tx_err = keepKVVersionTx( tx , existing , made , limits.MaxVersionsPerKey ); tx_err != nil { return }
 		if made.Revision , tx_err = nextKVRevisionTx( tx ); tx_err != nil { return }
 		kv = made
-		tx_err = tx.Put( db.BucketKV , record_key , made )
+		if tx_err = tx.Put( db.BucketKV , record_key , made ); tx_err != nil { return }
+		tx_err = kvAlertsTx( tx , current , made )
 		return
 	} )
 	if err != nil {
@@ -282,8 +283,8 @@ func DeleteKV( store *db.Store , user_id uint64 , key string ) ( err error ) {
 		err = ErrKVKey
 		return
 	}
-	err = store.UpdateValue( db.BucketKV , kvRecordKey( user_id , key ) , func() any { return &KV{} } , func( item any ) ( mutate_err error ) {
-		if item.( *KV ).markDeleted( user_id ) == false { mutate_err = ErrKVNotFound }
+	err = changeKV( store , user_id , key , func( found *KV ) ( mutate_err error ) {
+		if found.markDeleted( user_id ) == false { mutate_err = ErrKVNotFound }
 		return
 	} )
 	if errors.Is( err , db.ErrNotFound ) { err = ErrKVNotFound }
@@ -298,14 +299,28 @@ func RestoreKV( store *db.Store , user_id uint64 , key string ) ( kv *KV , err e
 		err = ErrKVKey
 		return
 	}
-	err = store.UpdateValue( db.BucketKV , kvRecordKey( user_id , key ) , func() any { return &KV{} } , func( item any ) ( mutate_err error ) {
-		found := item.( *KV )
+	err = changeKV( store , user_id , key , func( found *KV ) ( mutate_err error ) {
 		mutate_err = found.unmarkDeleted( user_id , false , 0 )
 		kv = found
 		return
 	} )
 	if errors.Is( err , db.ErrNotFound ) { err = ErrRestoreGone }
 	if err != nil { kv = nil }
+	return
+}
+
+// changeKV edits a stored record, deleted or not, and queues the alerts of it
+// (alert.go) in the same transaction.
+func changeKV( store *db.Store , user_id uint64 , key string , mutate func( found *KV ) error ) ( err error ) {
+	err = store.Write( func( tx *db.Tx ) ( tx_err error ) {
+		record_key , found := kvRecordKey( user_id , key ) , &KV{}
+		if tx_err = tx.Get( db.BucketKV , record_key , found ); tx_err != nil { return }
+		before := *found
+		if tx_err = mutate( found ); tx_err != nil { return }
+		if tx_err = tx.Put( db.BucketKV , record_key , found ); tx_err != nil { return }
+		tx_err = kvAlertsTx( tx , &before , found )
+		return
+	} )
 	return
 }
 
@@ -542,7 +557,8 @@ func ( kvMirror ) MirrorWrite( tx *db.Tx , user *User , id string , record Mirro
 	revision , err := nextKVRevisionTx( tx )
 	if err != nil { return }
 	stored[ "revision" ] , _ = json.Marshal( revision )
-	err = tx.Put( db.BucketKV , kvRecordKey( user.ID , new_id ) , stored )
+	if err = tx.Put( db.BucketKV , kvRecordKey( user.ID , new_id ) , stored ); err != nil { return }
+	err = kvAlertsTx( tx , existing , next )
 	return
 }
 
@@ -550,7 +566,10 @@ func ( kvMirror ) MirrorDelete( tx *db.Tx , user *User , record MirrorRecord , s
 	key := ""
 	json.Unmarshal( record[ "key" ] , &key )
 	if key == "" { return }
+	existing := &KV{}
+	if tx.Get( db.BucketKV , kvRecordKey( user.ID , key ) , existing ) != nil { existing = nil }
 	if err = tx.Delete( db.BucketKV , kvRecordKey( user.ID , key ) ); err != nil { return }
-	err = deleteKVHistoryTx( tx , user.ID , key )
+	if err = deleteKVHistoryTx( tx , user.ID , key ); err != nil { return }
+	err = kvAlertsTx( tx , existing , nil )
 	return
 }

@@ -122,6 +122,7 @@ type File struct {
 	Webhooks WebhooksSection `yaml:"webhooks"`
 	Files    FilesSection    `yaml:"files"`
 	KV       KVSection       `yaml:"kv"`
+	Alerts   AlertsSection   `yaml:"alerts"`
 	Transfer TransferSection `yaml:"transfer"`
 	Docker DockerSection `yaml:"docker"`
 	Build  BuildSection  `yaml:"build"`
@@ -231,6 +232,14 @@ type KVSection struct {
 	MaxValueBytes     int  `yaml:"max_value_bytes"`
 	MaxKeysPerAccount int  `yaml:"max_keys_per_account"`
 	MaxVersionsPerKey int  `yaml:"max_versions_per_key"`
+}
+
+// AlertsSection is config.yaml's alerts section: watches on stored values.
+type AlertsSection struct {
+	Enabled              bool   `yaml:"enabled"`
+	MaxWatchesPerAccount int    `yaml:"max_watches_per_account"`
+	MaxPerAccountPerHour int    `yaml:"max_per_account_per_hour"`
+	PushoverURL          string `yaml:"pushover_url"`
 }
 
 type TransferSection struct {
@@ -456,6 +465,8 @@ type Config struct {
 	Files FilesConfig
 	// KV is the key-value store's switch and limits; see models/kv.go.
 	KV KVConfig
+	// Alerts is the watches' switch and limits; see server/alerts.
+	Alerts AlertsConfig
 	// Transfer is how large an account transfer bundle may be; see
 	// models/transfer.go.
 	Transfer TransferConfig
@@ -524,6 +535,16 @@ type KVConfig struct {
 	MaxValueBytes     int
 	MaxKeysPerAccount int
 	MaxVersionsPerKey int
+}
+
+// AlertsConfig is config.yaml's alerts section, resolved. PublicURL is
+// server.public_url: an alert links to the Store screen only when there is one.
+type AlertsConfig struct {
+	Enabled              bool
+	MaxWatchesPerAccount int
+	MaxPerAccountPerHour int
+	PushoverURL          string
+	PublicURL            string
 }
 
 // TransferConfig is config.yaml's transfer section, resolved.
@@ -867,6 +888,9 @@ func ( file *File ) Validate() ( err error ) {
 	check( file.KV.MaxKeysPerAccount > 0 , "kv.max_keys_per_account must be positive" )
 	check( file.KV.MaxVersionsPerKey >= 0 , "kv.max_versions_per_key must be 0 (keep none) or more" )
 	check( file.Files.Enabled == false || server.BodyLimitBytes >= FileChunkBytes , "server.body_limit_bytes must be at least %d while files.enabled is on: that is the size of one piece of an upload" , FileChunkBytes )
+	check( file.Alerts.MaxWatchesPerAccount > 0 , "alerts.max_watches_per_account must be positive" )
+	check( file.Alerts.MaxPerAccountPerHour > 0 , "alerts.max_per_account_per_hour must be positive" )
+	check( validPublicURL( file.Alerts.PushoverURL ) , "alerts.pushover_url %q must be empty or a bare origin like https://api.pushover.net" , file.Alerts.PushoverURL )
 	check( file.Transfer.MaxBytes > 0 , "transfer.max_bytes must be positive" )
 	instances := file.Instances
 	check( instances.PurgeAfterDays >= 1 , "instances.purge_after_days must be at least 1, got %d" , instances.PurgeAfterDays )
@@ -1314,6 +1338,13 @@ func build( file *File , path string , paths Paths , secret_key string ) ( cfg *
 			MaxValueBytes:     file.KV.MaxValueBytes,
 			MaxKeysPerAccount: file.KV.MaxKeysPerAccount,
 			MaxVersionsPerKey: file.KV.MaxVersionsPerKey,
+		},
+		Alerts: AlertsConfig{
+			Enabled:              file.Alerts.Enabled,
+			MaxWatchesPerAccount: file.Alerts.MaxWatchesPerAccount,
+			MaxPerAccountPerHour: file.Alerts.MaxPerAccountPerHour,
+			PushoverURL:          strings.TrimRight( file.Alerts.PushoverURL , "/" ),
+			PublicURL:            strings.TrimRight( file.Server.PublicURL , "/" ),
 		},
 		Files: FilesConfig{
 			Enabled:           file.Files.Enabled,

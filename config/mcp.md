@@ -58,6 +58,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`admin_switch_on_invite_link`](#admin_switch_on_invite_link) | [`POST /api/admin/invite-links/{link_id}/switch-on`](api.md#post-apiadmininvite-linkslink_idswitch-on) | admin keys | Switch an invite link back on (admin) |
 | [`admin_switch_on_invite_link_bulk`](#admin_switch_on_invite_link_bulk) | [`POST /api/bulk/admin/invite-links/switch-on`](api.md#post-apibulkadmininvite-linksswitch-on) | admin keys | Switch an invite link back on, for many at once (admin) |
 | [`admin_sync_mirror`](#admin_sync_mirror) | [`POST /api/admin/mirrors/{mirror_id}/sync`](api.md#post-apiadminmirrorsmirror_idsync) | admin keys | Bring a mirror up to date now (admin) |
+| [`alert_list`](#alert_list) | [`GET /api/alerts`](api.md#get-apialerts) | any key | Recent alerts |
 | [`cancel_my_login_link`](#cancel_my_login_link) | [`POST /api/account/login-link/cancel`](api.md#post-apiaccountlogin-linkcancel) | any key | Stop your own login link working |
 | [`create_my_login_link`](#create_my_login_link) | [`POST /api/account/login-link`](api.md#post-apiaccountlogin-link) | any key | A login link for yourself |
 | [`files_delete`](#files_delete) | [`POST /api/files/{file_id}/delete`](api.md#post-apifilesfile_iddelete) | any key | Delete a file |
@@ -95,6 +96,13 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`set_shortcuts`](#set_shortcuts) | [`POST /api/account/shortcuts`](api.md#post-apiaccountshortcuts) | any key | Change your keyboard shortcuts |
 | [`set_theme`](#set_theme) | [`POST /api/account/theme`](api.md#post-apiaccounttheme) | any key | Pick your theme |
 | [`set_themes`](#set_themes) | [`POST /api/account/themes`](api.md#post-apiaccountthemes) | any key | Replace your own themes |
+| [`watch_create`](#watch_create) | [`POST /api/watches`](api.md#post-apiwatches) | any key | Watch a key |
+| [`watch_delete`](#watch_delete) | [`POST /api/watches/{watch_id}/delete`](api.md#post-apiwatcheswatch_iddelete) | any key | Delete a watch |
+| [`watch_list`](#watch_list) | [`GET /api/watches`](api.md#get-apiwatches) | any key | List your watches |
+| [`watch_restore`](#watch_restore) | [`POST /api/watches/{watch_id}/restore`](api.md#post-apiwatcheswatch_idrestore) | any key | Restore a deleted watch |
+| [`watch_set_enabled`](#watch_set_enabled) | [`POST /api/watches/{watch_id}/enabled`](api.md#post-apiwatcheswatch_idenabled) | any key | Switch a watch on or off |
+| [`watch_test`](#watch_test) | [`POST /api/watches/{watch_id}/test`](api.md#post-apiwatcheswatch_idtest) | any key | Send a watch's test alert |
+| [`watch_update`](#watch_update) | [`POST /api/watches/{watch_id}`](api.md#post-apiwatcheswatch_id) | any key | Change a watch |
 | [`whoami`](#whoami) | [`GET /api/me`](api.md#get-apime) | any key | Who am I |
 
 ## admin_cancel_login_link
@@ -962,6 +970,23 @@ Runs the mirror's sync now and answers with it; the sync also runs on its own ev
 |---|---|---|---|---|
 | `mirror_id` | integer | yes | at least 1 | The mirror's id, from GET /api/admin/mirrors (admin_list_mirrors over MCP). |
 
+## alert_list
+
+Your alerts of the last seven days, newest first, one row for each channel, and whether each arrived.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/alerts`](api.md#get-apialerts) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `limit` | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
+| `offset` | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
+
 ## cancel_my_login_link
 
 Void your account's live login link without making a new one. Devices it already signed in stay signed in. Answers with removed: 0 or 1.
@@ -1622,6 +1647,174 @@ Replace your whole list of color themes (1 to 40) and pick the one you use. them
 | `themes[].overrides` | map of string | no |  | Worked-out colors replaced by name: text, accent, accentFg, accentText, second, secondFg, secondText, link, navLink, background, surface, nested, chrome, bar (the bar across the top), barText, info, infoBorder, border, rowOdd and rowEven (alternating table rows), and for each button variant V (Secondary, Success, Danger, Warning, Info, Light, Dark) btnV, btnVFg and btnVText. Leaving one out puts the readable color back. |
 | `themes[].second` | string | yes |  | Says where you are: active nav item, headings, info. |
 | `themes[].surface` | string | no |  | Cards. Left out: the mode's own. |
+
+## watch_create
+
+Send an alert to the account's phone through Pushover or iPB when a value changes. on says when: start and stop go by the conditions (the value begins to match, or no longer does), create, change and write are writes the conditions let through, delete and quiet ignore them. One write sends at most one alert per watch. Example: key temp, conditions [{op: gt, value: 80}], on [start, stop]. The account's owner sets where alerts go on the Alerts screen; alert_list shows whether they arrive.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/watches`](api.md#post-apiwatches) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
+| `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
+| `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
+| `conditions[].field` | string | no | at most 200 characters | Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value. |
+| `conditions[].high` | string | no | at most 1000 characters | The high end, for between only. Both ends count as inside. |
+| `conditions[].not` | boolean | no |  | Turn it around. A field that is not there, or text where a number is wanted, still never matches. |
+| `conditions[].op` | string | yes | one of `equals`, `contains`, `starts_with`, `ends_with`, `matches`, `gt`, `gte`, `lt`, `lte`, `between`, `exists` | matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there. |
+| `conditions[].value` | string | no | at most 1000 characters | What to compare with, as text, numbers too. The low end for between. |
+| `cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
+| `hide_value` | boolean | no |  | Leave the value out of the alert. |
+| `key` | string | yes | 1 to 200 characters | The key to watch, or with prefix true, the start of the keys to watch. |
+| `name` | string | yes | 1 to 80 characters | The alert's title. |
+| `on` | array of string | no |  | When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without. |
+| `prefix` | boolean | no |  | Watch every key that starts with key. |
+| `quiet_minutes` | integer | no | 0 to 527040 | For quiet: how many minutes without a write. One key only, not a prefix. |
+| `urgency` | string | no | one of `quiet`, `normal`, `high`, `emergency` | emergency repeats until it is acknowledged, for up to an hour. Default normal. |
+
+## watch_delete
+
+It can be put back for ten minutes. watch_restore brings it back.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/watches/{watch_id}/delete`](api.md#post-apiwatcheswatch_iddelete) |
+| Read only | no |
+| Destructive | yes |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `watch_id` | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+## watch_list
+
+What you are alerted about: each watch's key, conditions and events.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/watches`](api.md#get-apiwatches) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `dir` | string | no | one of `asc`, `desc` | Default asc. |
+| `limit` | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
+| `offset` | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
+| `q` | string | no | at most 200 characters | Keep watches whose name or key contains this, in any case. |
+| `sort` | string | no | one of `name`, `key`, `enabled`, `created_at`, `last_alert_at` | Field to sort the whole list by. Default newest first. |
+
+## watch_restore
+
+Put back a watch deleted in the last ten minutes.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/watches/{watch_id}/restore`](api.md#post-apiwatcheswatch_idrestore) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `watch_id` | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+## watch_set_enabled
+
+A watch that is off sends nothing. Switched on, quiet counts from now.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/watches/{watch_id}/enabled`](api.md#post-apiwatcheswatch_idenabled) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `enabled` | boolean | yes |  |  |
+| `watch_id` | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+## watch_test
+
+Queues a test to wherever the watch's alerts go, the value not in it. GET /api/alerts shows how it went.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/watches/{watch_id}/test`](api.md#post-apiwatcheswatch_idtest) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `watch_id` | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+## watch_update
+
+Replaces everything the watch was set to: send the whole of it, not only what changes. Its cooldown starts over, and quiet counts from now.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/watches/{watch_id}`](api.md#post-apiwatcheswatch_id) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
+| `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
+| `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
+| `conditions[].field` | string | no | at most 200 characters | Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value. |
+| `conditions[].high` | string | no | at most 1000 characters | The high end, for between only. Both ends count as inside. |
+| `conditions[].not` | boolean | no |  | Turn it around. A field that is not there, or text where a number is wanted, still never matches. |
+| `conditions[].op` | string | yes | one of `equals`, `contains`, `starts_with`, `ends_with`, `matches`, `gt`, `gte`, `lt`, `lte`, `between`, `exists` | matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there. |
+| `conditions[].value` | string | no | at most 1000 characters | What to compare with, as text, numbers too. The low end for between. |
+| `cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
+| `expect` | object or null | no |  | What you think it has now. Answers 409 if it has something else. |
+| `expect.added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `expect.any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
+| `expect.channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
+| `expect.conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
+| `expect.conditions[].field` | string | no | at most 200 characters | Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value. |
+| `expect.conditions[].high` | string | no | at most 1000 characters | The high end, for between only. Both ends count as inside. |
+| `expect.conditions[].not` | boolean | no |  | Turn it around. A field that is not there, or text where a number is wanted, still never matches. |
+| `expect.conditions[].op` | string | yes | one of `equals`, `contains`, `starts_with`, `ends_with`, `matches`, `gt`, `gte`, `lt`, `lte`, `between`, `exists` | matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there. |
+| `expect.conditions[].value` | string | no | at most 1000 characters | What to compare with, as text, numbers too. The low end for between. |
+| `expect.cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
+| `expect.hide_value` | boolean | no |  | Leave the value out of the alert. |
+| `expect.key` | string | yes | 1 to 200 characters | The key to watch, or with prefix true, the start of the keys to watch. |
+| `expect.name` | string | yes | 1 to 80 characters | The alert's title. |
+| `expect.on` | array of string | no |  | When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without. |
+| `expect.prefix` | boolean | no |  | Watch every key that starts with key. |
+| `expect.quiet_minutes` | integer | no | 0 to 527040 | For quiet: how many minutes without a write. One key only, not a prefix. |
+| `expect.urgency` | string | no | one of `quiet`, `normal`, `high`, `emergency` | emergency repeats until it is acknowledged, for up to an hour. Default normal. |
+| `hide_value` | boolean | no |  | Leave the value out of the alert. |
+| `key` | string | yes | 1 to 200 characters | The key to watch, or with prefix true, the start of the keys to watch. |
+| `name` | string | yes | 1 to 80 characters | The alert's title. |
+| `on` | array of string | no |  | When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without. |
+| `prefix` | boolean | no |  | Watch every key that starts with key. |
+| `quiet_minutes` | integer | no | 0 to 527040 | For quiet: how many minutes without a write. One key only, not a prefix. |
+| `urgency` | string | no | one of `quiet`, `normal`, `high`, `emergency` | emergency repeats until it is acknowledged, for up to an hour. Default normal. |
+| `watch_id` | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
 
 ## whoami
 

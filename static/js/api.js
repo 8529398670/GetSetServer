@@ -323,6 +323,27 @@ const Api = {
   setStoreAddress( body )      { return this.post( "/api/admin/kv-url" , body ); },
   storeRestore( key )          { return this.post( "/api/store/" + encodeURIComponent( key ) + "/restore" ); },
 
+  // Alerts: watches on keys of the store, what they sent, and where it goes.
+  // A spec is the part of a watch a person sets; expect is what they believe
+  // is stored, and the server answers 409 if it is something else.
+  watches( offset , params )   { return this.request( "/api/watches" + this.query( { offset: offset , ...params } ) ); },
+  createWatch( spec )          { return this.post( "/api/watches" , spec ); },
+  setWatch( id , spec , expect ) {
+    return this.post( "/api/watches/" + encodeURIComponent( id ) , { ...spec , expect: expect } );
+  },
+  setWatchOn( id , flag )      { return this.post( "/api/watches/" + encodeURIComponent( id ) + "/enabled" , { enabled: flag } ); },
+  deleteWatch( id )            { return this.post( "/api/watches/" + encodeURIComponent( id ) + "/delete" ); },
+  restoreWatch( id )           { return this.post( "/api/watches/" + encodeURIComponent( id ) + "/restore" ); },
+  testWatch( id )              { return this.post( "/api/watches/" + encodeURIComponent( id ) + "/test" ); },
+  alerts( offset )             { return this.request( "/api/alerts" + this.query( { offset: offset } ) ); },
+  // Which keys are set, never the keys. A field left out of a save keeps what
+  // is saved; "" removes it.
+  alertSettings()              { return this.request( "/api/alert-settings" ); },
+  setAlertSettings( fields )   { return this.post( "/api/alert-settings" , fields ); },
+  testAlert( channel )         { return this.post( "/api/alert-settings/test" , { channel: channel } ); },
+  serverAlertSettings()        { return this.request( "/api/owner/alert-settings" ); },
+  setServerAlertSettings( fields ) { return this.post( "/api/owner/alert-settings" , fields ); },
+
   // Files. A piece's body is the file's own bytes, so unlike every other POST
   // its CSRF token goes in a header.
   files( offset , params )     { return this.request( "/api/files" + this.query( { offset: offset , ...params } ) ); },

@@ -275,6 +275,10 @@ func liveConfig( boot *Config , boot_file *File , file *File ) ( next *Config ) 
 	next.KV.MaxValueBytes = file.KV.MaxValueBytes
 	next.KV.MaxKeysPerAccount = file.KV.MaxKeysPerAccount
 	next.KV.MaxVersionsPerKey = file.KV.MaxVersionsPerKey
+	next.Alerts.Enabled = file.Alerts.Enabled
+	next.Alerts.MaxWatchesPerAccount = file.Alerts.MaxWatchesPerAccount
+	next.Alerts.MaxPerAccountPerHour = file.Alerts.MaxPerAccountPerHour
+	next.Alerts.PushoverURL = strings.TrimRight( file.Alerts.PushoverURL , "/" )
 	next.Files.Enabled = file.Files.Enabled
 	next.Files.MaxFileBytes = int64( file.Files.MaxFileBytes )
 	next.Files.QuotaBytesPerUser = int64( file.Files.QuotaBytesPerUser )

@@ -71,6 +71,7 @@
           <a class="nav-link" href="/appearance" data-nav="appearance" data-write><i class="bi bi-palette" aria-hidden="true"></i><span data-i18n="nav.appearance"></span></a>
           <a class="nav-link" href="/shortcuts" data-nav="shortcuts" data-write><i class="bi bi-keyboard" aria-hidden="true"></i><span data-i18n="nav.shortcuts"></span></a>
           <a class="nav-link" href="/store" data-nav="store"><i class="bi bi-database" aria-hidden="true"></i><span data-i18n="nav.store"></span></a>
+          <a class="nav-link" href="/alerts" data-nav="alerts"><i class="bi bi-bell" aria-hidden="true"></i><span data-i18n="nav.alerts"></span></a>
           <a class="nav-link" href="/files" data-nav="files"><i class="bi bi-folder" aria-hidden="true"></i><span data-i18n="nav.files"></span></a>
           <a class="nav-link" href="/about" data-nav="about"><i class="bi bi-info-circle" aria-hidden="true"></i><span data-i18n="nav.about"></span></a>
 
@@ -840,6 +841,198 @@
                 <div class="col-12">
                   <button type="submit" class="btn btn-primary" data-i18n="store.address_save"></button>
                 </div>
+              </form>
+            </div>
+          </section>
+        </section>
+
+        <!-- Alerts: watches on keys of the store, what they sent, and where it
+             goes. The watch form is its own card, opened by New watch and Edit.
+             See alerts.js. -->
+        <section class="view view-wide" data-view="alerts" data-path="/alerts" id="alerts-panel" hidden>
+          <h2 class="view-title" data-i18n="alerts.heading"></h2>
+          <p class="view-description" data-i18n="alerts.description"></p>
+
+          <section class="card">
+            <div class="card-body">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <h3 class="card-title mb-0" data-i18n="alerts.list_heading"></h3>
+                <button id="watch-new" type="button" class="btn btn-primary btn-sm" data-write data-i18n="alerts.new_button"></button>
+              </div>
+              <div role="search">
+                <label for="watches-search" class="visually-hidden" data-i18n="alerts.search_label"></label>
+                <input id="watches-search" class="form-control" type="search" autocomplete="off"
+                       data-i18n-attr="placeholder:alerts.search_label" />
+              </div>
+              <div class="table-responsive mt-3">
+                <table id="watches-table" class="table table-hover align-middle mb-0" data-empty="alerts.empty">
+                  <thead>
+                    <tr>
+                      <th scope="col" data-sort="name"><button type="button" class="th-sort" data-i18n="alerts.table_name"></button></th>
+                      <th scope="col" data-sort="key"><button type="button" class="th-sort" data-i18n="alerts.table_watching"></button></th>
+                      <th scope="col" data-sort="enabled"><button type="button" class="th-sort" data-i18n="alerts.table_status"></button></th>
+                      <th scope="col" data-sort="last_alert_at"><button type="button" class="th-sort" data-i18n="alerts.table_last"></button></th>
+                      <th scope="col" data-i18n="alerts.table_actions"></th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- New and Edit. Closed by saving or Cancel. -->
+          <section class="card" id="watch-card" data-write hidden>
+            <div class="card-body">
+              <h3 id="watch-heading" class="card-title"></h3>
+              <form id="watch-form" class="row g-3" autocomplete="off">
+                <div class="col-md-6">
+                  <label for="watch-name" class="form-label" data-i18n="alerts.name_label"></label>
+                  <input id="watch-name" class="form-control" maxlength="80" required aria-describedby="watch-name-help" />
+                  <div id="watch-name-help" class="form-text" data-i18n="alerts.name_help"></div>
+                </div>
+                <div class="col-md-6">
+                  <label for="watch-key" class="form-label" data-i18n="alerts.key_label"></label>
+                  <input id="watch-key" class="form-control font-monospace" maxlength="200" required
+                         pattern="[A-Za-z0-9._~:@\-]+" spellcheck="false" autocapitalize="off"
+                         aria-describedby="watch-key-help" data-i18n-attr="placeholder:alerts.key_placeholder" />
+                  <div id="watch-key-help" class="form-text" data-i18n="alerts.key_help"></div>
+                  <div class="form-check mt-1">
+                    <input id="watch-prefix" class="form-check-input" type="checkbox" />
+                    <label for="watch-prefix" class="form-check-label" data-i18n="alerts.prefix_label"></label>
+                  </div>
+                </div>
+
+                <fieldset class="col-12">
+                  <legend class="form-label fs-6" data-i18n="alerts.conditions_label"></legend>
+                  <p class="form-text mt-0" data-i18n="alerts.conditions_help"></p>
+                  <div id="watch-conditions" class="d-grid gap-2"></div>
+                  <button id="watch-add-condition" type="button" class="btn btn-sm btn-outline-secondary mt-2" data-i18n="alerts.add_condition"></button>
+                  <div id="watch-any-row" class="mt-3 col-md-6" hidden>
+                    <label for="watch-any" class="form-label" data-i18n="alerts.combine_label"></label>
+                    <select id="watch-any" class="form-select">
+                      <option value="all" data-i18n="alerts.combine_all"></option>
+                      <option value="any" data-i18n="alerts.combine_any"></option>
+                    </select>
+                  </div>
+                </fieldset>
+
+                <fieldset class="col-12">
+                  <legend class="form-label fs-6" data-i18n="alerts.on_label"></legend>
+                  <div id="watch-on"></div>
+                  <div id="watch-quiet-row" class="mt-2 col-8 col-md-4" hidden>
+                    <label for="watch-quiet-minutes" class="form-label" data-i18n="alerts.quiet_label"></label>
+                    <input id="watch-quiet-minutes" class="form-control" type="number" min="1" step="1" inputmode="numeric" />
+                  </div>
+                </fieldset>
+
+                <fieldset class="col-12">
+                  <legend class="form-label fs-6" data-i18n="alerts.where_label"></legend>
+                  <div class="form-check form-check-inline">
+                    <input id="watch-pushover" class="form-check-input" type="checkbox" />
+                    <label for="watch-pushover" class="form-check-label" data-i18n="alerts.where_pushover"></label>
+                  </div>
+                  <div class="form-check form-check-inline">
+                    <input id="watch-ipb" class="form-check-input" type="checkbox" />
+                    <label for="watch-ipb" class="form-check-label" data-i18n="alerts.where_ipb"></label>
+                  </div>
+                  <div class="form-text" data-i18n="alerts.where_help"></div>
+                </fieldset>
+
+                <div class="col-md-6 col-xl-4">
+                  <label for="watch-urgency" class="form-label" data-i18n="alerts.urgency_label"></label>
+                  <select id="watch-urgency" class="form-select" aria-describedby="watch-urgency-help">
+                    <option value="quiet" data-i18n="alerts.urgency_quiet"></option>
+                    <option value="normal" data-i18n="alerts.urgency_normal" selected></option>
+                    <option value="high" data-i18n="alerts.urgency_high"></option>
+                    <option value="emergency" data-i18n="alerts.urgency_emergency"></option>
+                  </select>
+                  <div id="watch-urgency-help" class="form-text" data-i18n="alerts.urgency_help"></div>
+                </div>
+                <div class="col-12">
+                  <div class="form-check">
+                    <input id="watch-show-value" class="form-check-input" type="checkbox" checked aria-describedby="watch-show-value-help" />
+                    <label for="watch-show-value" class="form-check-label" data-i18n="alerts.show_value_label"></label>
+                  </div>
+                  <div id="watch-show-value-help" class="form-text" data-i18n="alerts.show_value_help"></div>
+                </div>
+
+                <details id="watch-more" class="col-12">
+                  <summary data-i18n="alerts.more_options"></summary>
+                  <div class="row g-3 mt-0">
+                    <div class="col-md-6 col-xl-4">
+                      <label for="watch-cooldown" class="form-label" data-i18n="alerts.cooldown_label"></label>
+                      <input id="watch-cooldown" class="form-control" type="number" min="0" step="1" inputmode="numeric" aria-describedby="watch-cooldown-help" />
+                      <div id="watch-cooldown-help" class="form-text" data-i18n="alerts.cooldown_help"></div>
+                    </div>
+                    <div class="col-12">
+                      <div class="form-check">
+                        <input id="watch-added-only" class="form-check-input" type="checkbox" aria-describedby="watch-added-only-help" />
+                        <label for="watch-added-only" class="form-check-label" data-i18n="alerts.added_only_label"></label>
+                      </div>
+                      <div id="watch-added-only-help" class="form-text" data-i18n="alerts.added_only_help"></div>
+                    </div>
+                  </div>
+                </details>
+
+                <div class="col-12" id="watch-error-row" hidden>
+                  <div id="watch-error" class="alert alert-danger mb-0" role="alert"></div>
+                </div>
+                <div class="col-12 d-flex flex-wrap gap-2">
+                  <button type="submit" class="btn btn-primary" data-i18n="alerts.save_button"></button>
+                  <button id="watch-cancel" type="button" class="btn btn-outline-secondary" data-i18n="alerts.cancel_button"></button>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="alerts.recent_heading"></h3>
+              <div class="table-responsive">
+                <table id="alerts-table" class="table table-hover align-middle mb-0" data-empty="alerts.recent_empty">
+                  <thead>
+                    <tr>
+                      <th scope="col" data-i18n="alerts.table_when"></th>
+                      <th scope="col" data-i18n="alerts.table_title"></th>
+                      <th scope="col" data-i18n="alerts.table_key"></th>
+                      <th scope="col" data-i18n="alerts.table_event"></th>
+                      <th scope="col" data-i18n="alerts.table_channel"></th>
+                      <th scope="col" data-i18n="alerts.table_result"></th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- Keys are typed in and never shown again: not prefilled, and the
+               sign-in's alone, so an API key cannot send values elsewhere. -->
+          <section class="card" id="alert-keys-card" data-write data-sign-in data-no-track>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="alerts.keys_heading"></h3>
+              <p class="card-text text-body-secondary" data-i18n="alerts.keys_intro"></p>
+              <ul id="alert-notes" class="mb-3" hidden></ul>
+              <form id="alert-keys-form" autocomplete="off">
+                <div id="alert-keys" class="row g-3"></div>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                  <button type="submit" class="btn btn-primary" data-i18n="alerts.keys_save"></button>
+                  <button id="alert-test-pushover" type="button" class="btn btn-outline-secondary" data-i18n="alerts.test_pushover"></button>
+                  <button id="alert-test-ipb" type="button" class="btn btn-outline-secondary" data-i18n="alerts.test_ipb"></button>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <!-- The owner's: what every account's alerts are sent with. -->
+          <section class="card" id="alert-server-card" data-write data-sign-in data-no-track hidden>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="alerts.server_heading"></h3>
+              <p class="card-text text-body-secondary" data-i18n="alerts.server_intro"></p>
+              <form id="alert-server-form" autocomplete="off">
+                <div id="alert-server" class="row g-3"></div>
+                <button type="submit" class="btn btn-primary mt-3" data-i18n="alerts.server_save"></button>
               </form>
             </div>
           </section>
@@ -1615,6 +1808,7 @@
   <script src="/js/sessions.js"></script>
   <script src="/js/files.js"></script>
   <script src="/js/store.js"></script>
+  <script src="/js/alerts.js"></script>
   <script src="/js/about.js"></script>
   <script src="/js/join.js"></script>
   <script src="/js/pin.js"></script>

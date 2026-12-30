@@ -50,6 +50,7 @@ import (
 	security "github.com/8529398670/GetSetServer/server/security"
 	static "github.com/8529398670/GetSetServer/server/static"
 	webhooks "github.com/8529398670/GetSetServer/server/webhooks"
+	alerts "github.com/8529398670/GetSetServer/server/alerts"
 	stream "github.com/8529398670/GetSetServer/server/stream"
 )
 
@@ -299,6 +300,10 @@ func run() ( err error ) {
 		}
 	}
 	handlers.Webhooks = dispatcher
+	alert_sender := alerts.New( manager , settings )
+	alert_sender.OnSent = func( scope string ) { notifier.Tell( scope , "alerts" ) }
+	registry.Register( alerts.JobName , alerts.JobInterval , alert_sender.Run )
+	models.OnAlertQueued = func() { registry.RunNow( alerts.JobName ) }
 	recorder := metrics.New()
 	handlers.Metrics = recorder
 	handlers.ErrorPages = error_pages

@@ -52,6 +52,7 @@ type meReply struct {
 	KVEnabled          bool                  `json:"kv_enabled" jsonschema_description:"kv.enabled: whether the Store screen and the key-value routes are on."`
 	KVMaxValueBytes    int                   `json:"kv_max_value_bytes" jsonschema_description:"kv.max_value_bytes: the largest value the store takes."`
 	InviteLinksEnabled bool                  `json:"invite_links_enabled" jsonschema_description:"Whether invite links are on." jsonschema_extras:"x-feature=invite_links"`
+	AlertsEnabled      bool                  `json:"alerts_enabled" jsonschema_description:"alerts.enabled: whether the Alerts screen and its routes are on."`
 	WebhooksEnabled    bool                  `json:"webhooks_enabled" jsonschema_description:"webhooks.enabled: whether webhooks are sent." jsonschema_extras:"x-feature=webhooks"`
 	LogsEnabled        bool                  `json:"logs_enabled" jsonschema_extras:"x-feature=logs"`
 	LogsUIClicks       bool                  `json:"logs_ui_clicks" jsonschema_extras:"x-feature=logs"`
@@ -175,6 +176,7 @@ func ( handlers *Handlers ) getMe( c fiber.Ctx , in *apidoc.None ) ( reply *meRe
 		KVEnabled:          cfg.KV.Enabled,
 		KVMaxValueBytes:    cfg.KV.MaxValueBytes,
 		InviteLinksEnabled: handlers.inviteLinksOn(),
+		AlertsEnabled:      cfg.Alerts.Enabled && cfg.KV.Enabled,
 		WebhooksEnabled:    cfg.Webhooks.Enabled,
 		// Whether track.js sends anything, and whether it sends clicks.
 		LogsEnabled:        handlers.Logs.Enabled(),

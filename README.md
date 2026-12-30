@@ -71,9 +71,44 @@ and MCP tools at `/mcp` (`kv_get`, `kv_set`, `kv_list`, `kv_delete`,
 `kv_restore`, `kv_append`, `kv_replace`, `kv_history`, `kv_version`,
 `kv_restore_version`). The full references are `config/api.md` and `config/mcp.md`.
 
+## Alerts
+
+The **Alerts** screen sends a Pushover or iPB notification when a stored value
+changes. A watch names a key (or every key with a prefix), may have conditions
+on the value or on a field of a JSON value, and says when to alert:
+
+| `on` | |
+|---|---|
+| `start`, `stop` | the value begins to match the conditions, or no longer does |
+| `create`, `change`, `write` | a new key, a different value, or any write, if the conditions hold |
+| `delete` | the key was deleted |
+| `quiet` | nothing was written for `quiet_minutes` |
+
+```bash
+# Tell me when temp goes over 80, and when it is back
+curl -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"name": "Too hot", "key": "temp", "on": ["start", "stop"],
+       "conditions": [{"op": "gt", "value": "80"}]}' $URL/api/watches
+
+# Tell me when the backup has not checked in for a day
+curl -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"name": "Backup is late", "key": "backup.last", "on": ["quiet"], "quiet_minutes": 1440}' $URL/api/watches
+
+# What was sent, and whether it arrived
+curl -H "Authorization: Bearer $KEY" $URL/api/alerts
+```
+
+The owner sets the Pushover app token and the iPB server for everyone, and each
+account adds its own user keys, on the Alerts screen. An account may use app
+tokens of its own instead. API keys can manage watches but cannot see or change
+where alerts go. The value is part of the alert unless the watch has
+`hide_value`. An iPB server on a private address needs
+`webhooks.allow_private_targets`. Alerts link to the Store screen when
+`server.public_url` is set.
+
 ## Settings
 
-The `kv:` section of `config/config.yaml`, also editable on the Settings
+The `kv:` and `alerts:` sections of `config/config.yaml`, also editable on the Settings
 screen:
 
 | Key | Default | |
@@ -82,6 +117,10 @@ screen:
 | `kv.max_value_bytes` | `262144` | the largest value |
 | `kv.max_keys_per_account` | `10000` | how many keys one account may keep |
 | `kv.max_versions_per_key` | `20` | how many earlier values each key keeps; 0 keeps none |
+| `alerts.enabled` | `true` | false hides the Alerts screen and sends nothing |
+| `alerts.max_watches_per_account` | `100` | how many watches one account may keep |
+| `alerts.max_per_account_per_hour` | `60` | the most alerts one account may send in an hour |
+| `alerts.pushover_url` | `https://api.pushover.net` | where Pushover takes messages; empty switches it off |
 
 ## Run it
 

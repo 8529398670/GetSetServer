@@ -326,6 +326,7 @@ const App = {
       Mcp.init( me );
       loading.push( Files.init( me ) );
       loading.push( Store.init( me ) );
+      loading.push( Alerts.init( me ) );
     }
 
     if ( this.isAdmin( me ) && !inControl ) {

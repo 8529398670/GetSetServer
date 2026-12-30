@@ -23,20 +23,24 @@ fi
 
 source docker/lib.sh
 
-SHIP_HOST="7291HPEliteDesk"
+# The deployment computer, by the name ssh knows it. The name is kept out of the
+# repo: git config --global ship.host <name>
+SHIP_HOST="$( git config --get ship.host || true )"
 SHIP_ARCH="amd64"
 
 # not_shipped <reason>
 not_shipped() {
   echo "" >&2
   echo "NOTE: no image was shipped: $1." >&2
-  echo "      ${SHIP_HOST} will build this commit itself after the push." >&2
+  echo "      The deployment computer will build this commit itself after the push." >&2
   exit 0
 }
 
 remote() {
   ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 "$SHIP_HOST" "$@"
 }
+
+[ -n "$SHIP_HOST" ] || not_shipped "git config ship.host does not name the deployment computer"
 
 COMMIT="$( git rev-parse --verify HEAD )"
 TAG="${SHIPPED_IMAGE}:${COMMIT}"

@@ -153,6 +153,10 @@ func ( handlers *Handlers ) Register( app *fiber.App ) {
 	// Resolve the session once, before anything else looks at the request.
 	handlers.Guard.ShortKVPath = shortKVPath
 	models.KVMirrorVersions = func() ( limit int ) { return handlers.cfg().KV.MaxVersionsPerKey }
+	models.CurrentAlertRules = func() ( rules models.AlertRules ) {
+		cfg := handlers.cfg()
+		return models.AlertRules{ Enabled: cfg.Alerts.Enabled && cfg.KV.Enabled , MaxPerHour: cfg.Alerts.MaxPerAccountPerHour }
+	}
 	app.Use( handlers.Guard.LoadUser )
 	apidoc.CheckCSRF = handlers.Guard.CheckCSRF
 	apidoc.LogFailure = bulkFailure
@@ -230,6 +234,7 @@ func ( handlers *Handlers ) featureGuards() ( guards map[string]fiber.Handler ) 
 		"files":        handlers.RequireFiles,
 		"kv":           handlers.RequireKV,
 		"webhooks":     handlers.RequireWebhooks,
+		"alerts":       handlers.RequireAlerts,
 		"api_keys":     handlers.RequireAPIKeys,
 		"mcp":          handlers.RequireMCP,
 		"metrics":      handlers.RequireMetrics,

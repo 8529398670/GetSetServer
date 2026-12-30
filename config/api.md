@@ -17,6 +17,7 @@ This file is generated: do not edit it. Change the docs next to the handlers and
 - [Owner](#owner)
 - [Webhooks](#webhooks)
 - [Monitoring](#monitoring)
+- [Alerts](#alerts)
 - [Instances](#instances)
 - [Store](#store)
 - [Schemas](#schemas)
@@ -3408,6 +3409,8 @@ Accounts matching a name
 
 | Method | Path | Summary | Who may call |
 |---|---|---|---|
+| GET | [`/api/owner/alert-settings`](#get-apiowneralert-settings) | What everyone's alerts are sent with | browser session only, the owner |
+| POST | [`/api/owner/alert-settings`](#post-apiowneralert-settings) | Set what everyone's alerts are sent with | browser session only, the owner |
 | GET | [`/api/owner/jobs`](#get-apiownerjobs) | Background jobs | browser session only, the owner |
 | POST | [`/api/owner/jobs/{name}/run`](#post-apiownerjobsnamerun) | Run a job now | browser session only, the owner |
 | GET | [`/api/owner/logs/days`](#get-apiownerlogsdays) | The days on record | browser session only, instance admins and the owner |
@@ -3427,6 +3430,43 @@ Accounts matching a name
 | POST | [`/api/owner/settings`](#post-apiownersettings) | Save settings | browser session only, the owner |
 | POST | [`/api/owner/users/{user_id}/password-access`](#post-apiownerusersuser_idpassword-access) | Allow or block an account's password | browser session only, instance admins and the owner |
 | POST | [`/api/portal/owner-login-link`](#post-apiportalowner-login-link) | A login link for the owner, for ProjectPortal | API key only, admins |
+
+### GET /api/owner/alert-settings
+
+What everyone's alerts are sent with
+
+|  |  |
+|---|---|
+| Who may call | browser session only, the owner |
+| Errors | 404, 429, 503 |
+
+**Reply 200**: Success
+
+[`ServerAlertSettings`](#serveralertsettings).
+
+### POST /api/owner/alert-settings
+
+Set what everyone's alerts are sent with
+
+|  |  |
+|---|---|
+| Who may call | browser session only, the owner |
+| Errors | 400, 403, 404, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `ipb_token` | string or null | no | at most 200 characters | The iPB app token everyone's alerts use. |
+| `ipb_url` | string or null | no | at most 500 characters | The iPB server's address. A new one needs its token with it, so a saved token never goes to another server. Empty disconnects it. |
+| `pushover_token` | string or null | no | at most 200 characters | The app token everyone's alerts use, from pushover.net/apps/build. Left out, the saved one stays; empty removes it. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
 
 ### GET /api/owner/jobs
 
@@ -4331,6 +4371,364 @@ Prometheus metrics
 **Reply 200**: Success
 
 Text, as `text/plain`.
+
+## Alerts
+
+| Method | Path | Summary | Who may call |
+|---|---|---|---|
+| GET | [`/api/alert-settings`](#get-apialert-settings) | Where your alerts go | browser session only, anyone signed in |
+| POST | [`/api/alert-settings`](#post-apialert-settings) | Set where your alerts go | browser session only, anyone signed in |
+| POST | [`/api/alert-settings/test`](#post-apialert-settingstest) | Send yourself a test alert | browser session only, anyone signed in |
+| GET | [`/api/alerts`](#get-apialerts) | Recent alerts | browser session or API key, anyone signed in |
+| GET | [`/api/watches`](#get-apiwatches) | List your watches | browser session or API key, anyone signed in |
+| POST | [`/api/watches`](#post-apiwatches) | Watch a key | browser session or API key, anyone signed in |
+| POST | [`/api/watches/{watch_id}`](#post-apiwatcheswatch_id) | Change a watch | browser session or API key, anyone signed in |
+| POST | [`/api/watches/{watch_id}/delete`](#post-apiwatcheswatch_iddelete) | Delete a watch | browser session or API key, anyone signed in |
+| POST | [`/api/watches/{watch_id}/enabled`](#post-apiwatcheswatch_idenabled) | Switch a watch on or off | browser session or API key, anyone signed in |
+| POST | [`/api/watches/{watch_id}/restore`](#post-apiwatcheswatch_idrestore) | Restore a deleted watch | browser session or API key, anyone signed in |
+| POST | [`/api/watches/{watch_id}/test`](#post-apiwatcheswatch_idtest) | Send a watch's test alert | browser session or API key, anyone signed in |
+
+### GET /api/alert-settings
+
+Where your alerts go
+
+Which keys are set. The keys themselves are never shown again.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 401, 403, 404, 429, 503 |
+
+**Reply 200**: Success
+
+[`AlertSettings`](#alertsettings).
+
+### POST /api/alert-settings
+
+Set where your alerts go
+
+Stored encrypted. A field left out keeps what is saved.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `ipb_token` | string or null | no | at most 200 characters | An iPB app token of your own, used instead of the owner's. |
+| `ipb_user` | string or null | no | at most 200 characters | Your user key in iPB. |
+| `pushover_token` | string or null | no | at most 200 characters | A Pushover app token of your own, used instead of the owner's. |
+| `pushover_user` | string or null | no | at most 200 characters | Your Pushover user key. Left out, the saved one stays; empty removes it. The same goes for the others. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
+
+### POST /api/alert-settings/test
+
+Send yourself a test alert
+
+Queues it; GET /api/alerts shows how it went.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `channel` | string | yes | one of `pushover`, `ipb` |  |
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 202**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
+
+### GET /api/alerts
+
+Recent alerts
+
+Your alerts of the last seven days, newest first, one row for each channel, and whether each arrived.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`alert_list`](mcp.md#alert_list) |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `limit` | query | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
+| `offset` | query | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `alerts` | array of [`Alert`](#alert) | yes |  |  |
+| `next` | integer or null | yes |  | Offset of the next page, or null on the last one. |
+| `total` | integer | yes |  |  |
+
+### GET /api/watches
+
+List your watches
+
+What you are alerted about: each watch's key, conditions and events.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`watch_list`](mcp.md#watch_list) |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `limit` | query | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
+| `offset` | query | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
+| `q` | query | string | no | at most 200 characters | Keep watches whose name or key contains this, in any case. |
+| `sort` | query | string | no | one of `name`, `key`, `enabled`, `created_at`, `last_alert_at` | Field to sort the whole list by. Default newest first. |
+| `dir` | query | string | no | one of `asc`, `desc` | Default asc. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `next` | integer or null | yes |  | Offset of the next page, or null on the last one. |
+| `total` | integer | yes |  |  |
+| `watches` | array of [`Watch`](#watch) | yes |  |  |
+
+### POST /api/watches
+
+Watch a key
+
+Send an alert to the account's phone through Pushover or iPB when a value changes. on says when: start and stop go by the conditions (the value begins to match, or no longer does), create, change and write are writes the conditions let through, delete and quiet ignore them. One write sends at most one alert per watch. Example: key temp, conditions [{op: gt, value: 80}], on [start, stop].
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`watch_create`](mcp.md#watch_create) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
+| `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
+| `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
+| `conditions[].field` | string | no | at most 200 characters | Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value. |
+| `conditions[].high` | string | no | at most 1000 characters | The high end, for between only. Both ends count as inside. |
+| `conditions[].not` | boolean | no |  | Turn it around. A field that is not there, or text where a number is wanted, still never matches. |
+| `conditions[].op` | string | yes | one of `equals`, `contains`, `starts_with`, `ends_with`, `matches`, `gt`, `gte`, `lt`, `lte`, `between`, `exists` | matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there. |
+| `conditions[].value` | string | no | at most 1000 characters | What to compare with, as text, numbers too. The low end for between. |
+| `cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `hide_value` | boolean | no |  | Leave the value out of the alert. |
+| `key` | string | yes | 1 to 200 characters | The key to watch, or with prefix true, the start of the keys to watch. |
+| `name` | string | yes | 1 to 80 characters | The alert's title. |
+| `on` | array of string | no |  | When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without. |
+| `prefix` | boolean | no |  | Watch every key that starts with key. |
+| `quiet_minutes` | integer | no | 0 to 527040 | For quiet: how many minutes without a write. One key only, not a prefix. |
+| `urgency` | string | no | one of `quiet`, `normal`, `high`, `emergency` | emergency repeats until it is acknowledged, for up to an hour. Default normal. |
+
+**Reply 201**: Success
+
+[`Watch`](#watch).
+
+### POST /api/watches/{watch_id}
+
+Change a watch
+
+Replaces everything the watch was set to: send the whole of it, not only what changes. Its cooldown starts over, and quiet counts from now.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`watch_update`](mcp.md#watch_update) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `watch_id` | path | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
+| `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
+| `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
+| `conditions[].field` | string | no | at most 200 characters | Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value. |
+| `conditions[].high` | string | no | at most 1000 characters | The high end, for between only. Both ends count as inside. |
+| `conditions[].not` | boolean | no |  | Turn it around. A field that is not there, or text where a number is wanted, still never matches. |
+| `conditions[].op` | string | yes | one of `equals`, `contains`, `starts_with`, `ends_with`, `matches`, `gt`, `gte`, `lt`, `lte`, `between`, `exists` | matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there. |
+| `conditions[].value` | string | no | at most 1000 characters | What to compare with, as text, numbers too. The low end for between. |
+| `cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `expect` | object or null | no |  | What you think it has now. Answers 409 if it has something else. |
+| `expect.added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `expect.any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
+| `expect.channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
+| `expect.conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
+| `expect.conditions[].field` | string | no | at most 200 characters | Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value. |
+| `expect.conditions[].high` | string | no | at most 1000 characters | The high end, for between only. Both ends count as inside. |
+| `expect.conditions[].not` | boolean | no |  | Turn it around. A field that is not there, or text where a number is wanted, still never matches. |
+| `expect.conditions[].op` | string | yes | one of `equals`, `contains`, `starts_with`, `ends_with`, `matches`, `gt`, `gte`, `lt`, `lte`, `between`, `exists` | matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there. |
+| `expect.conditions[].value` | string | no | at most 1000 characters | What to compare with, as text, numbers too. The low end for between. |
+| `expect.cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
+| `expect.hide_value` | boolean | no |  | Leave the value out of the alert. |
+| `expect.key` | string | yes | 1 to 200 characters | The key to watch, or with prefix true, the start of the keys to watch. |
+| `expect.name` | string | yes | 1 to 80 characters | The alert's title. |
+| `expect.on` | array of string | no |  | When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without. |
+| `expect.prefix` | boolean | no |  | Watch every key that starts with key. |
+| `expect.quiet_minutes` | integer | no | 0 to 527040 | For quiet: how many minutes without a write. One key only, not a prefix. |
+| `expect.urgency` | string | no | one of `quiet`, `normal`, `high`, `emergency` | emergency repeats until it is acknowledged, for up to an hour. Default normal. |
+| `hide_value` | boolean | no |  | Leave the value out of the alert. |
+| `key` | string | yes | 1 to 200 characters | The key to watch, or with prefix true, the start of the keys to watch. |
+| `name` | string | yes | 1 to 80 characters | The alert's title. |
+| `on` | array of string | no |  | When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without. |
+| `prefix` | boolean | no |  | Watch every key that starts with key. |
+| `quiet_minutes` | integer | no | 0 to 527040 | For quiet: how many minutes without a write. One key only, not a prefix. |
+| `urgency` | string | no | one of `quiet`, `normal`, `high`, `emergency` | emergency repeats until it is acknowledged, for up to an hour. Default normal. |
+
+**Reply 200**: Success
+
+[`Watch`](#watch).
+
+### POST /api/watches/{watch_id}/delete
+
+Delete a watch
+
+It can be put back for ten minutes.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`watch_delete`](mcp.md#watch_delete) |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `watch_id` | path | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
+
+### POST /api/watches/{watch_id}/enabled
+
+Switch a watch on or off
+
+A watch that is off sends nothing. Switched on, quiet counts from now.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`watch_set_enabled`](mcp.md#watch_set_enabled) |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `watch_id` | path | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `enabled` | boolean | yes |  |  |
+
+**Reply 200**: Success
+
+[`Watch`](#watch).
+
+### POST /api/watches/{watch_id}/restore
+
+Restore a deleted watch
+
+Put back a watch deleted in the last ten minutes.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`watch_restore`](mcp.md#watch_restore) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `watch_id` | path | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 200**: Success
+
+[`Watch`](#watch).
+
+### POST /api/watches/{watch_id}/test
+
+Send a watch's test alert
+
+Queues a test to wherever the watch's alerts go, the value not in it. GET /api/alerts shows how it went.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`watch_test`](mcp.md#watch_test) |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `watch_id` | path | string | yes | 1 to 64 characters | The watch's id, from GET /api/watches (watch_list over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 202**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
 
 ## Instances
 
@@ -5345,6 +5743,35 @@ The shapes the routes above refer to by name.
 | `usage` | string | yes |  |  |
 | `user_id` | integer | yes |  |  |
 
+### Alert
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `attempts` | integer | yes |  |  |
+| `channel` | string | no |  | pushover or ipb. |
+| `created_at` | string (date-time) | yes |  |  |
+| `event` | string | yes |  | The watch's event, or test. |
+| `finished_at` | string (date-time) | no |  |  |
+| `id` | string | yes |  |  |
+| `key` | string | no |  |  |
+| `last_error` | string | no |  |  |
+| `status` | string | yes | one of `pending`, `sent`, `failed`, `skipped` | pending is waiting for its next try. skipped: the hourly limit was reached. |
+| `title` | string | yes |  |  |
+| `watch_id` | string | no |  |  |
+
+### AlertSettings
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ipb_token_set` | boolean | yes |  | Whether you use an app token of your own. |
+| `ipb_user_set` | boolean | yes |  |  |
+| `pushover_on` | boolean | yes |  | False when alerts.pushover_url is empty. |
+| `pushover_token_set` | boolean | yes |  | Whether you use an app token of your own. |
+| `pushover_user_set` | boolean | yes |  |  |
+| `server_ipb` | boolean | yes |  | Whether the owner has connected an iPB server. |
+| `server_ipb_token` | boolean | yes |  | Whether the owner has set an iPB app token for everyone. |
+| `server_pushover_token` | boolean | yes |  | Whether the owner has set an app token for everyone. |
+
 ### BulkReply
 
 | Field | Type | Required | Limits | Description |
@@ -5505,6 +5932,7 @@ One of these:
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `account_role` | string | yes | one of `instance_admin`, `admin`, `user`, `viewer` |  |
+| `alerts_enabled` | boolean | yes |  | alerts.enabled: whether the Alerts screen and its routes are on. |
 | `announcement` | string | yes |  | server.announcement. Empty when there is none. |
 | `api_doc_url` | string | yes |  | Where to read the API reference as a page for people: config/api.md in app.repo, or /docs/api when there is no repo. |
 | `api_key_id` | string | no |  | API keys only. |
@@ -5664,6 +6092,14 @@ One of these:
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `credential` | string | yes |  | The key's new credential, shown in this response only. The old one stopped working. |
+
+### ServerAlertSettings
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ipb_token_set` | boolean | yes |  |  |
+| `ipb_url` | string | yes |  | Empty when no iPB server is connected. |
+| `pushover_token_set` | boolean | yes |  |  |
 
 ### Session
 
@@ -5883,6 +6319,32 @@ One of these:
 | `show_banner` | boolean | yes |  | Whether the visitor sees a banner saying this is a read-only view. |
 | `user_id` | integer | yes |  |  |
 | `uses` | integer | yes |  | Visits so far. |
+
+### Watch
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `added_only` | boolean | no |  | On an append, test only the text that was added. Not with start or stop. |
+| `any` | boolean | no |  | One condition is enough. Left out, all of them must hold. |
+| `channels` | array of string | no |  | pushover, ipb or both. Left out: every one the account has set up. |
+| `conditions` | array of object | no |  | Tests of the value. They filter write, change and create, and are what start and stop go by. |
+| `conditions[].field` | string | no | at most 200 characters | Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value. |
+| `conditions[].high` | string | no | at most 1000 characters | The high end, for between only. Both ends count as inside. |
+| `conditions[].not` | boolean | no |  | Turn it around. A field that is not there, or text where a number is wanted, still never matches. |
+| `conditions[].op` | string | yes | one of `equals`, `contains`, `starts_with`, `ends_with`, `matches`, `gt`, `gte`, `lt`, `lte`, `between`, `exists` | matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there. |
+| `conditions[].value` | string | no | at most 1000 characters | What to compare with, as text, numbers too. The low end for between. |
+| `cooldown_minutes` | integer | no | 0 to 527040 | After an alert, how long to say nothing more about the same event. Default 0. |
+| `created_at` | string (date-time) | yes |  |  |
+| `enabled` | boolean | yes |  |  |
+| `hide_value` | boolean | no |  | Leave the value out of the alert. |
+| `id` | string | yes |  |  |
+| `key` | string | yes | 1 to 200 characters | The key to watch, or with prefix true, the start of the keys to watch. |
+| `last_alert_at` | string (date-time) | no |  | When it last alerted. Left out if it never has. |
+| `name` | string | yes | 1 to 80 characters | The alert's title. |
+| `on` | array of string | no |  | When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without. |
+| `prefix` | boolean | no |  | Watch every key that starts with key. |
+| `quiet_minutes` | integer | no | 0 to 527040 | For quiet: how many minutes without a write. One key only, not a prefix. |
+| `urgency` | string | no | one of `quiet`, `normal`, `high`, `emergency` | emergency repeats until it is acknowledged, for up to an hour. Default normal. |
 
 ### Webhook
 

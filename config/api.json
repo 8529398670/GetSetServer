@@ -293,6 +293,108 @@
         ],
         "type": "object"
       },
+      "Alert": {
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          },
+          "channel": {
+            "description": "pushover or ipb.",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "event": {
+            "description": "The watch's event, or test.",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "status": {
+            "description": "pending is waiting for its next try. skipped: the hourly limit was reached.",
+            "enum": [
+              "pending",
+              "sent",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempts",
+          "created_at",
+          "event",
+          "id",
+          "status",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AlertSettings": {
+        "properties": {
+          "ipb_token_set": {
+            "description": "Whether you use an app token of your own.",
+            "type": "boolean"
+          },
+          "ipb_user_set": {
+            "type": "boolean"
+          },
+          "pushover_on": {
+            "description": "False when alerts.pushover_url is empty.",
+            "type": "boolean"
+          },
+          "pushover_token_set": {
+            "description": "Whether you use an app token of your own.",
+            "type": "boolean"
+          },
+          "pushover_user_set": {
+            "type": "boolean"
+          },
+          "server_ipb": {
+            "description": "Whether the owner has connected an iPB server.",
+            "type": "boolean"
+          },
+          "server_ipb_token": {
+            "description": "Whether the owner has set an iPB app token for everyone.",
+            "type": "boolean"
+          },
+          "server_pushover_token": {
+            "description": "Whether the owner has set an app token for everyone.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ipb_token_set",
+          "ipb_user_set",
+          "pushover_on",
+          "pushover_token_set",
+          "pushover_user_set",
+          "server_ipb",
+          "server_ipb_token",
+          "server_pushover_token"
+        ],
+        "type": "object"
+      },
       "BulkReply": {
         "properties": {
           "done": {
@@ -833,6 +935,10 @@
             ],
             "type": "string"
           },
+          "alerts_enabled": {
+            "description": "alerts.enabled: whether the Alerts screen and its routes are on.",
+            "type": "boolean"
+          },
           "announcement": {
             "description": "server.announcement. Empty when there is none.",
             "type": "string"
@@ -1138,6 +1244,7 @@
         },
         "required": [
           "account_role",
+          "alerts_enabled",
           "announcement",
           "api_doc_url",
           "api_keys_enabled",
@@ -1516,6 +1623,26 @@
         },
         "required": [
           "credential"
+        ],
+        "type": "object"
+      },
+      "ServerAlertSettings": {
+        "properties": {
+          "ipb_token_set": {
+            "type": "boolean"
+          },
+          "ipb_url": {
+            "description": "Empty when no iPB server is connected.",
+            "type": "string"
+          },
+          "pushover_token_set": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ipb_token_set",
+          "ipb_url",
+          "pushover_token_set"
         ],
         "type": "object"
       },
@@ -2402,6 +2529,148 @@
           "show_banner",
           "user_id",
           "uses"
+        ],
+        "type": "object"
+      },
+      "Watch": {
+        "properties": {
+          "added_only": {
+            "description": "On an append, test only the text that was added. Not with start or stop.",
+            "type": "boolean"
+          },
+          "any": {
+            "description": "One condition is enough. Left out, all of them must hold.",
+            "type": "boolean"
+          },
+          "channels": {
+            "description": "pushover, ipb or both. Left out: every one the account has set up.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "type": "array"
+          },
+          "conditions": {
+            "description": "Tests of the value. They filter write, change and create, and are what start and stop go by.",
+            "items": {
+              "properties": {
+                "field": {
+                  "description": "Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value.",
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "high": {
+                  "description": "The high end, for between only. Both ends count as inside.",
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                "not": {
+                  "description": "Turn it around. A field that is not there, or text where a number is wanted, still never matches.",
+                  "type": "boolean"
+                },
+                "op": {
+                  "description": "matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there.",
+                  "enum": [
+                    "equals",
+                    "contains",
+                    "starts_with",
+                    "ends_with",
+                    "matches",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte",
+                    "between",
+                    "exists"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "description": "What to compare with, as text, numbers too. The low end for between.",
+                  "maxLength": 1000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "cooldown_minutes": {
+            "description": "After an alert, how long to say nothing more about the same event. Default 0.",
+            "maximum": 527040,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "hide_value": {
+            "description": "Leave the value out of the alert.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "description": "The key to watch, or with prefix true, the start of the keys to watch.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "last_alert_at": {
+            "description": "When it last alerted. Left out if it never has.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The alert's title.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "on": {
+            "description": "When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "type": "array"
+          },
+          "prefix": {
+            "description": "Watch every key that starts with key.",
+            "type": "boolean"
+          },
+          "quiet_minutes": {
+            "description": "For quiet: how many minutes without a write. One key only, not a prefix.",
+            "maximum": 527040,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "urgency": {
+            "description": "emergency repeats until it is acknowledged, for up to an hour. Default normal.",
+            "enum": [
+              "quiet",
+              "normal",
+              "high",
+              "emergency"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "enabled",
+          "id",
+          "key",
+          "name"
         ],
         "type": "object"
       },
@@ -9111,6 +9380,321 @@
         "x-required-role": "admin"
       }
     },
+    "/api/alert-settings": {
+      "get": {
+        "description": "Which keys are set. The keys themselves are never shown again.",
+        "operationId": "get_api_alert_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSettings"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Where your alerts go",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "post": {
+        "description": "Stored encrypted. A field left out keeps what is saved.",
+        "operationId": "post_api_alert_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "ipb_token": {
+                    "description": "An iPB app token of your own, used instead of the owner's.",
+                    "maxLength": 200,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "ipb_user": {
+                    "description": "Your user key in iPB.",
+                    "maxLength": 200,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pushover_token": {
+                    "description": "A Pushover app token of your own, used instead of the owner's.",
+                    "maxLength": 200,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pushover_user": {
+                    "description": "Your Pushover user key. Left out, the saved one stays; empty removes it. The same goes for the others.",
+                    "maxLength": 200,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set where your alerts go",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
+    "/api/alert-settings/test": {
+      "post": {
+        "description": "Queues it; GET /api/alerts shows how it went.",
+        "operationId": "post_api_alert_settings_test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "channel": {
+                    "enum": [
+                      "pushover",
+                      "ipb"
+                    ],
+                    "type": "string"
+                  },
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "channel"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Send yourself a test alert",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
+    "/api/alerts": {
+      "get": {
+        "description": "Your alerts of the last seven days, newest first, one row for each channel, and whether each arrived.",
+        "operationId": "get_api_alerts",
+        "parameters": [
+          {
+            "description": "Rows to return. Default 200.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows to skip: the next value of the previous page.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alerts": {
+                      "items": {
+                        "$ref": "#/components/schemas/Alert"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "description": "Offset of the next page, or null on the last one.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "alerts",
+                    "next",
+                    "total"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Recent alerts",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
     "/api/api.json": {
       "get": {
         "operationId": "get_api_api_json",
@@ -14009,6 +14593,132 @@
           "Account"
         ]
       }
+    },
+    "/api/owner/alert-settings": {
+      "get": {
+        "operationId": "get_api_owner_alert_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAlertSettings"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "What everyone's alerts are sent with",
+        "tags": [
+          "Owner"
+        ],
+        "x-required-role": "owner"
+      },
+      "post": {
+        "operationId": "post_api_owner_alert_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "ipb_token": {
+                    "description": "The iPB app token everyone's alerts use.",
+                    "maxLength": 200,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "ipb_url": {
+                    "description": "The iPB server's address. A new one needs its token with it, so a saved token never goes to another server. Empty disconnects it.",
+                    "maxLength": 500,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pushover_token": {
+                    "description": "The app token everyone's alerts use, from pushover.net/apps/build. Left out, the saved one stays; empty removes it.",
+                    "maxLength": 200,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set what everyone's alerts are sent with",
+        "tags": [
+          "Owner"
+        ],
+        "x-required-role": "owner"
+      },
+      "x-feature": "alerts"
     },
     "/api/owner/control": {
       "post": {
@@ -19086,6 +19796,992 @@
         ]
       }
     },
+    "/api/watches": {
+      "get": {
+        "description": "What you are alerted about: each watch's key, conditions and events.",
+        "operationId": "get_api_watches",
+        "parameters": [
+          {
+            "description": "Rows to return. Default 200.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows to skip: the next value of the previous page.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keep watches whose name or key contains this, in any case.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Field to sort the whole list by. Default newest first.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "enum": [
+                "name",
+                "key",
+                "enabled",
+                "created_at",
+                "last_alert_at"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Default asc.",
+            "in": "query",
+            "name": "dir",
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "next": {
+                      "description": "Offset of the next page, or null on the last one.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "watches": {
+                      "items": {
+                        "$ref": "#/components/schemas/Watch"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "next",
+                    "total",
+                    "watches"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List your watches",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "post": {
+        "description": "Send an alert to the account's phone through Pushover or iPB when a value changes. on says when: start and stop go by the conditions (the value begins to match, or no longer does), create, change and write are writes the conditions let through, delete and quiet ignore them. One write sends at most one alert per watch. Example: key temp, conditions [{op: gt, value: 80}], on [start, stop].",
+        "operationId": "post_api_watches",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "added_only": {
+                    "description": "On an append, test only the text that was added. Not with start or stop.",
+                    "type": "boolean"
+                  },
+                  "any": {
+                    "description": "One condition is enough. Left out, all of them must hold.",
+                    "type": "boolean"
+                  },
+                  "channels": {
+                    "description": "pushover, ipb or both. Left out: every one the account has set up.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 2,
+                    "type": "array"
+                  },
+                  "conditions": {
+                    "description": "Tests of the value. They filter write, change and create, and are what start and stop go by.",
+                    "items": {
+                      "properties": {
+                        "field": {
+                          "description": "Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value.",
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "high": {
+                          "description": "The high end, for between only. Both ends count as inside.",
+                          "maxLength": 1000,
+                          "type": "string"
+                        },
+                        "not": {
+                          "description": "Turn it around. A field that is not there, or text where a number is wanted, still never matches.",
+                          "type": "boolean"
+                        },
+                        "op": {
+                          "description": "matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there.",
+                          "enum": [
+                            "equals",
+                            "contains",
+                            "starts_with",
+                            "ends_with",
+                            "matches",
+                            "gt",
+                            "gte",
+                            "lt",
+                            "lte",
+                            "between",
+                            "exists"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "What to compare with, as text, numbers too. The low end for between.",
+                          "maxLength": 1000,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 10,
+                    "type": "array"
+                  },
+                  "cooldown_minutes": {
+                    "description": "After an alert, how long to say nothing more about the same event. Default 0.",
+                    "maximum": 527040,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "hide_value": {
+                    "description": "Leave the value out of the alert.",
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "description": "The key to watch, or with prefix true, the start of the keys to watch.",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The alert's title.",
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "on": {
+                    "description": "When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 7,
+                    "type": "array"
+                  },
+                  "prefix": {
+                    "description": "Watch every key that starts with key.",
+                    "type": "boolean"
+                  },
+                  "quiet_minutes": {
+                    "description": "For quiet: how many minutes without a write. One key only, not a prefix.",
+                    "maximum": 527040,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "urgency": {
+                    "description": "emergency repeats until it is acknowledged, for up to an hour. Default normal.",
+                    "enum": [
+                      "quiet",
+                      "normal",
+                      "high",
+                      "emergency"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watch"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Watch a key",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
+    "/api/watches/{watch_id}": {
+      "post": {
+        "description": "Replaces everything the watch was set to: send the whole of it, not only what changes. Its cooldown starts over, and quiet counts from now.",
+        "operationId": "post_api_watches_watch_id",
+        "parameters": [
+          {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "added_only": {
+                    "description": "On an append, test only the text that was added. Not with start or stop.",
+                    "type": "boolean"
+                  },
+                  "any": {
+                    "description": "One condition is enough. Left out, all of them must hold.",
+                    "type": "boolean"
+                  },
+                  "channels": {
+                    "description": "pushover, ipb or both. Left out: every one the account has set up.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 2,
+                    "type": "array"
+                  },
+                  "conditions": {
+                    "description": "Tests of the value. They filter write, change and create, and are what start and stop go by.",
+                    "items": {
+                      "properties": {
+                        "field": {
+                          "description": "Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value.",
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "high": {
+                          "description": "The high end, for between only. Both ends count as inside.",
+                          "maxLength": 1000,
+                          "type": "string"
+                        },
+                        "not": {
+                          "description": "Turn it around. A field that is not there, or text where a number is wanted, still never matches.",
+                          "type": "boolean"
+                        },
+                        "op": {
+                          "description": "matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there.",
+                          "enum": [
+                            "equals",
+                            "contains",
+                            "starts_with",
+                            "ends_with",
+                            "matches",
+                            "gt",
+                            "gte",
+                            "lt",
+                            "lte",
+                            "between",
+                            "exists"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "What to compare with, as text, numbers too. The low end for between.",
+                          "maxLength": 1000,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 10,
+                    "type": "array"
+                  },
+                  "cooldown_minutes": {
+                    "description": "After an alert, how long to say nothing more about the same event. Default 0.",
+                    "maximum": 527040,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "expect": {
+                    "description": "What you think it has now. Answers 409 if it has something else.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "added_only": {
+                            "description": "On an append, test only the text that was added. Not with start or stop.",
+                            "type": "boolean"
+                          },
+                          "any": {
+                            "description": "One condition is enough. Left out, all of them must hold.",
+                            "type": "boolean"
+                          },
+                          "channels": {
+                            "description": "pushover, ipb or both. Left out: every one the account has set up.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "maxItems": 2,
+                            "type": "array"
+                          },
+                          "conditions": {
+                            "description": "Tests of the value. They filter write, change and create, and are what start and stop go by.",
+                            "items": {
+                              "properties": {
+                                "field": {
+                                  "description": "Look at this field of a JSON value, dotted: sensors.0.temp. Left out: the whole value.",
+                                  "maxLength": 200,
+                                  "type": "string"
+                                },
+                                "high": {
+                                  "description": "The high end, for between only. Both ends count as inside.",
+                                  "maxLength": 1000,
+                                  "type": "string"
+                                },
+                                "not": {
+                                  "description": "Turn it around. A field that is not there, or text where a number is wanted, still never matches.",
+                                  "type": "boolean"
+                                },
+                                "op": {
+                                  "description": "matches takes an RE2 pattern and reads the first 64 KiB. gt, gte, lt, lte and between compare numbers. exists asks whether field is there.",
+                                  "enum": [
+                                    "equals",
+                                    "contains",
+                                    "starts_with",
+                                    "ends_with",
+                                    "matches",
+                                    "gt",
+                                    "gte",
+                                    "lt",
+                                    "lte",
+                                    "between",
+                                    "exists"
+                                  ],
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "description": "What to compare with, as text, numbers too. The low end for between.",
+                                  "maxLength": 1000,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "op"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 10,
+                            "type": "array"
+                          },
+                          "cooldown_minutes": {
+                            "description": "After an alert, how long to say nothing more about the same event. Default 0.",
+                            "maximum": 527040,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "hide_value": {
+                            "description": "Leave the value out of the alert.",
+                            "type": "boolean"
+                          },
+                          "key": {
+                            "description": "The key to watch, or with prefix true, the start of the keys to watch.",
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The alert's title.",
+                            "maxLength": 80,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "on": {
+                            "description": "When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "maxItems": 7,
+                            "type": "array"
+                          },
+                          "prefix": {
+                            "description": "Watch every key that starts with key.",
+                            "type": "boolean"
+                          },
+                          "quiet_minutes": {
+                            "description": "For quiet: how many minutes without a write. One key only, not a prefix.",
+                            "maximum": 527040,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "urgency": {
+                            "description": "emergency repeats until it is acknowledged, for up to an hour. Default normal.",
+                            "enum": [
+                              "quiet",
+                              "normal",
+                              "high",
+                              "emergency"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "hide_value": {
+                    "description": "Leave the value out of the alert.",
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "description": "The key to watch, or with prefix true, the start of the keys to watch.",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The alert's title.",
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "on": {
+                    "description": "When to alert, any of: start (begins to match the conditions), stop (no longer matches), create, change (a different value), write (every write), delete, quiet (nothing written for quiet_minutes). Left out: start with conditions, change without.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 7,
+                    "type": "array"
+                  },
+                  "prefix": {
+                    "description": "Watch every key that starts with key.",
+                    "type": "boolean"
+                  },
+                  "quiet_minutes": {
+                    "description": "For quiet: how many minutes without a write. One key only, not a prefix.",
+                    "maximum": 527040,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "urgency": {
+                    "description": "emergency repeats until it is acknowledged, for up to an hour. Default normal.",
+                    "enum": [
+                      "quiet",
+                      "normal",
+                      "high",
+                      "emergency"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watch"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Change a watch",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
+    "/api/watches/{watch_id}/delete": {
+      "post": {
+        "description": "It can be put back for ten minutes.",
+        "operationId": "post_api_watches_watch_id_delete",
+        "parameters": [
+          {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Delete a watch",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
+    "/api/watches/{watch_id}/enabled": {
+      "post": {
+        "description": "A watch that is off sends nothing. Switched on, quiet counts from now.",
+        "operationId": "post_api_watches_watch_id_enabled",
+        "parameters": [
+          {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watch"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Switch a watch on or off",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
+    "/api/watches/{watch_id}/restore": {
+      "post": {
+        "description": "Put back a watch deleted in the last ten minutes.",
+        "operationId": "post_api_watches_watch_id_restore",
+        "parameters": [
+          {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watch"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Restore a deleted watch",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
+    "/api/watches/{watch_id}/test": {
+      "post": {
+        "description": "Queues a test to wherever the watch's alerts go, the value not in it. GET /api/alerts shows how it went.",
+        "operationId": "post_api_watches_watch_id_test",
+        "parameters": [
+          {
+            "description": "The watch's id, from GET /api/watches (watch_list over MCP).",
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Send a watch's test alert",
+        "tags": [
+          "Alerts"
+        ]
+      },
+      "x-feature": "alerts"
+    },
     "/mcp": {
       "delete": {
         "operationId": "delete_mcp",
@@ -19259,6 +20955,9 @@
     },
     {
       "name": "Monitoring"
+    },
+    {
+      "name": "Alerts"
     },
     {
       "name": "Instances"
