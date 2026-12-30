@@ -699,100 +699,123 @@
           </section>
         </section>
 
-        <!-- The key-value store: this account's values. A form to set one
-             above, the list of keys below at the full width, and how to do the
-             same from curl. See store.js. -->
+        <!-- The key-value store: this account's values. Every key on the
+             left, the one that is open on the right, to read or change. Below
+             lg one of the two shows at a time. See store.js. -->
         <section class="view view-wide" data-view="store" data-path="/store" id="store-panel" hidden>
           <h2 class="view-title" data-i18n="store.heading"></h2>
           <p class="view-description" data-i18n="store.description"></p>
 
-          <section class="card" id="store-edit-card" data-write>
-            <div class="card-body">
-              <h3 class="card-title" data-i18n="store.edit_heading"></h3>
-              <form id="store-form" class="row g-3" autocomplete="off">
-                <div class="col-md-6 col-xl-4">
-                  <label for="store-key" class="form-label" data-i18n="store.key_label"></label>
-                  <input id="store-key" class="form-control font-monospace" name="key" required maxlength="200"
-                         pattern="[A-Za-z0-9._~:@\-]+" spellcheck="false" autocapitalize="off"
-                         data-i18n-attr="placeholder:store.key_placeholder" />
-                  <div class="form-text" data-i18n="store.key_hint"></div>
+          <div class="row g-3">
+            <div class="col-12 col-lg-5" id="store-list-pane">
+              <section class="card store-list-card">
+                <div class="card-body">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <h3 class="card-title mb-0" data-i18n="store.list_heading"></h3>
+                    <button id="store-new" type="button" class="btn btn-sm btn-primary" data-write data-i18n="store.new_button"></button>
+                  </div>
+                  <div role="search">
+                    <label for="store-search" class="visually-hidden" data-i18n="store.search_label"></label>
+                    <input id="store-search" class="form-control" type="search" autocomplete="off"
+                           data-i18n-attr="placeholder:store.search_label" />
+                  </div>
+                  <div class="table-responsive store-keys mt-3">
+                    <table id="store-table" class="table table-hover align-middle mb-0">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-sort="key"><button type="button" class="th-sort" data-i18n="store.table_key"></button></th>
+                          <th scope="col" data-sort="size" class="d-lg-none d-xl-table-cell"><button type="button" class="th-sort" data-i18n="store.table_size"></button></th>
+                          <th scope="col" data-sort="updated_at"><button type="button" class="th-sort" data-i18n="store.table_updated"></button></th>
+                        </tr>
+                      </thead>
+                      <!-- A row's button is named by its key, which the activity log does not take. -->
+                      <tbody data-no-track></tbody>
+                    </table>
+                  </div>
+                  <p id="store-empty" class="text-body-secondary mt-3 mb-0" data-i18n="store.empty" hidden></p>
                 </div>
-                <div class="col-12">
-                  <label for="store-value" class="form-label" data-i18n="store.value_label"></label>
-                  <textarea id="store-value" class="form-control font-monospace" name="value" rows="8" spellcheck="false"></textarea>
-                  <div id="store-value-info" class="form-text"></div>
-                </div>
-                <!-- The value changed after it was loaded here: nothing was
-                     saved, and what was typed is still above. -->
-                <div class="col-12" id="store-conflict" hidden>
-                  <div class="alert alert-warning mb-0" role="alert">
-                    <p id="store-conflict-text"></p>
-                    <div class="d-flex flex-wrap gap-2">
-                      <button id="store-conflict-load" type="button" class="btn btn-sm btn-primary" data-i18n="store.conflict_load"></button>
-                      <button id="store-conflict-overwrite" type="button" class="btn btn-sm btn-outline-danger" data-i18n="store.conflict_overwrite"></button>
-                    </div>
+              </section>
+            </div>
+
+            <div class="col-12 col-lg-7" id="store-value-pane">
+              <section class="card">
+                <div class="card-body">
+                  <p id="store-pick" class="text-body-secondary mb-0"></p>
+
+                  <div id="store-open" hidden>
+                    <button id="store-back" type="button" class="btn btn-sm btn-outline-secondary d-lg-none mb-3">
+                      <i class="bi bi-arrow-left" aria-hidden="true"></i> <span data-i18n="store.back_button"></span>
+                    </button>
+                    <h3 id="store-open-heading" class="card-title text-break mb-1" tabindex="-1"></h3>
+                    <p id="store-open-info" class="form-text mt-0 mb-3"></p>
+
+                    <form id="store-form" class="row g-3" autocomplete="off">
+                      <div class="col-12" id="store-key-field">
+                        <label for="store-key" class="form-label" data-i18n="store.key_label"></label>
+                        <input id="store-key" class="form-control font-monospace" name="key" required maxlength="200"
+                               pattern="[A-Za-z0-9._~:@\-]+" spellcheck="false" autocapitalize="off"
+                               data-i18n-attr="placeholder:store.key_placeholder" />
+                        <div class="form-text" data-i18n="store.key_hint"></div>
+                      </div>
+                      <div class="col-12">
+                        <label for="store-value" class="form-label" data-i18n="store.value_label"></label>
+                        <textarea id="store-value" class="form-control font-monospace" name="value" rows="14" spellcheck="false"></textarea>
+                        <div id="store-value-info" class="form-text"></div>
+                      </div>
+                      <!-- The value changed after it was opened, or a new key is
+                           taken: nothing was saved, and what was typed is still
+                           above. -->
+                      <div class="col-12" id="store-conflict" hidden>
+                        <div class="alert alert-warning mb-0" role="alert">
+                          <p id="store-conflict-text"></p>
+                          <div class="d-flex flex-wrap gap-2">
+                            <button id="store-conflict-load" type="button" class="btn btn-sm btn-primary"></button>
+                            <button id="store-conflict-overwrite" type="button" class="btn btn-sm btn-outline-danger" data-i18n="store.conflict_overwrite"></button>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="col-12 d-flex flex-wrap gap-2">
+                        <button id="store-save" type="submit" class="btn btn-primary" data-write data-i18n="store.save_button"></button>
+                        <button id="store-copy" type="button" class="btn btn-outline-secondary" data-i18n="store.copy_button"></button>
+                        <!-- For a stored key only, not one being made. -->
+                        <div id="store-key-actions" class="d-flex flex-wrap flex-grow-1 gap-2">
+                          <button id="store-history" type="button" class="btn btn-outline-secondary" aria-expanded="false" aria-controls="store-history-card" data-i18n="store.history_button"></button>
+                          <button id="store-alert" type="button" class="btn btn-outline-secondary" data-write data-i18n="store.alert_button"></button>
+                          <button id="store-delete" type="button" class="btn btn-outline-danger ms-sm-auto" data-write data-i18n="store.delete_button"></button>
+                        </div>
+                      </div>
+                    </form>
+
+                    <!-- The open key's earlier values, from the History button. -->
+                    <section class="border-top mt-4 pt-3" id="store-history-card" data-no-track hidden>
+                      <div class="d-flex justify-content-between align-items-start gap-2">
+                        <h4 class="fs-6" data-i18n="store.history_heading"></h4>
+                        <button id="store-history-close" type="button" class="btn-close" data-i18n-attr="aria-label:nav.close"></button>
+                      </div>
+                      <div id="store-history-list" class="table-responsive">
+                        <table id="store-history-table" class="table table-hover align-middle">
+                          <thead>
+                            <tr>
+                              <th scope="col" data-i18n="store.table_updated"></th>
+                              <th scope="col" data-i18n="store.table_size"></th>
+                              <th scope="col" data-i18n="store.history_by"></th>
+                              <th scope="col" data-i18n="store.table_actions"></th>
+                            </tr>
+                          </thead>
+                          <tbody></tbody>
+                        </table>
+                      </div>
+                      <p id="store-history-empty" class="text-body-secondary mb-0" data-i18n="store.history_empty" hidden></p>
+                      <div id="store-version" class="mt-3" hidden>
+                        <h5 id="store-version-heading" class="fs-6"></h5>
+                        <pre class="mcp-snippet"><code id="store-version-value"></code></pre>
+                      </div>
+                    </section>
                   </div>
                 </div>
-                <div class="col-12 d-flex flex-wrap gap-2">
-                  <button type="submit" class="btn btn-primary" data-i18n="store.save_button"></button>
-                  <button id="store-new" type="button" class="btn btn-outline-secondary" data-i18n="store.new_button"></button>
-                </div>
-              </form>
+              </section>
             </div>
-          </section>
-
-          <section class="card">
-            <div class="card-body">
-              <h3 class="card-title" data-i18n="store.list_heading"></h3>
-              <div role="search">
-                <label for="store-search" class="visually-hidden" data-i18n="store.search_label"></label>
-                <input id="store-search" class="form-control" type="search" autocomplete="off"
-                       data-i18n-attr="placeholder:store.search_label" />
-              </div>
-              <div class="table-responsive mt-3">
-                <table id="store-table" class="table table-hover align-middle">
-                  <thead>
-                    <tr>
-                      <th scope="col" data-sort="key"><button type="button" class="th-sort" data-i18n="store.table_key"></button></th>
-                      <th scope="col" data-sort="size"><button type="button" class="th-sort" data-i18n="store.table_size"></button></th>
-                      <th scope="col" data-sort="updated_at"><button type="button" class="th-sort" data-i18n="store.table_updated"></button></th>
-                      <th scope="col" data-i18n="store.table_actions"></th>
-                    </tr>
-                  </thead>
-                  <tbody></tbody>
-                </table>
-              </div>
-              <p id="store-empty" class="text-body-secondary mb-0" data-i18n="store.empty" hidden></p>
-            </div>
-          </section>
-
-          <!-- One key's earlier values, from a row's History button. -->
-          <section class="card" id="store-history-card" data-no-track hidden>
-            <div class="card-body">
-              <div class="d-flex justify-content-between align-items-start gap-2">
-                <h3 id="store-history-heading" class="card-title text-break"></h3>
-                <button id="store-history-close" type="button" class="btn-close" data-i18n-attr="aria-label:nav.close"></button>
-              </div>
-              <div id="store-history-list" class="table-responsive">
-                <table id="store-history-table" class="table table-hover align-middle">
-                  <thead>
-                    <tr>
-                      <th scope="col" data-i18n="store.table_updated"></th>
-                      <th scope="col" data-i18n="store.table_size"></th>
-                      <th scope="col" data-i18n="store.history_by"></th>
-                      <th scope="col" data-i18n="store.table_actions"></th>
-                    </tr>
-                  </thead>
-                  <tbody></tbody>
-                </table>
-              </div>
-              <p id="store-history-empty" class="text-body-secondary mb-0" data-i18n="store.history_empty" hidden></p>
-              <div id="store-version" class="mt-3" hidden>
-                <h4 id="store-version-heading" class="fs-6"></h4>
-                <pre class="mcp-snippet"><code id="store-version-value"></code></pre>
-              </div>
-            </div>
-          </section>
+          </div>
         </section>
 
         <!-- Reaching the store from outside: the curl examples, an iOS

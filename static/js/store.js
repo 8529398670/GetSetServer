@@ -1,4 +1,5 @@
-// The Store screen: this account's key-value store.
+// The Store screen: this account's key-value store. Every key is listed on the
+// left; the one that is open is on the right, ready to read, copy or change.
 //
 // The page uses the JSON routes under /api/store. curl uses /api/kv/{key},
 // which takes and gives the raw text; the "Use" screen shows how,
@@ -8,11 +9,20 @@
 const Store = {
   me: null,
   limit: 0,
-  // The stored value the form was filled from: { key , revision }, or null.
+  // True for an account that may only read.
+  readOnly: false,
+  // What the right-hand pane shows: "none", "new" (a key being made) or "key".
+  mode: "none",
+  // The stored value on show, or null: { key , value , text , revision }. text
+  // is value as the box gives it back, which has other line ends if value has
+  // Windows ones, so unsaved typing is told from that.
   loaded: null,
+  // Goes up each time the pane shows something else, so a late answer for what
+  // it showed before is dropped.
+  turn: 0,
   // Per key, the writes made on this page: see record().
   chains: {},
-  // The key the History card shows, or null.
+  // The key whose history is open, or null.
   historyKey: null,
   // The addresses on the Lists card, by the end of their element's id.
   listQueries: {
@@ -49,14 +59,26 @@ const Store = {
     this.showCurl( "/api/kv/" );
     await this.initAddress();
 
+    this.readOnly = me.role === "viewer" || Boolean( me.viewing );
+    Dom.get( "store-value" ).readOnly = this.readOnly;
+    Dom.text( Dom.get( "store-pick" ) , I18n.get( this.readOnly ? "store.pick_view_only" : "store.pick" ) );
+    Dom.show( Dom.get( "store-alert" ) , me.alerts_enabled !== false );
+
     const form = Dom.get( "store-form" );
     Dom.onSubmit( form , this.onSave.bind( this ) );
-    Dom.get( "store-new" ).addEventListener( "click" , () => this.fill( "" , "" , 0 ) );
-    Dom.get( "store-conflict-load" ).addEventListener( "click" , () => this.reload( Dom.get( "store-key" ).value.trim() ).catch( ( error ) => App.showError( error.message ) ) );
-    Dom.get( "store-conflict-overwrite" ).addEventListener( "click" , () => this.save( true ) );
+    form.addEventListener( "input" , () => this.showSize() );
+    form.addEventListener( "keydown" , ( event ) => this.onKey( event ) );
+    Dom.onPress( Dom.get( "store-new" ) , () => this.startNew() );
+    Dom.get( "store-back" ).addEventListener( "click" , () => this.back() );
+    Dom.onPress( Dom.get( "store-copy" ) , () => this.copy() );
+    Dom.onPress( Dom.get( "store-history" ) , () => this.toggleHistory() );
+    Dom.get( "store-alert" ).addEventListener( "click" , () => Alerts.startFor( this.loaded.key ) );
+    Dom.onPress( Dom.get( "store-delete" ) , () => this.remove() );
+    Dom.get( "store-conflict-load" ).addEventListener( "click" , () => this.load( this.formKey() ) );
+    Dom.onPress( Dom.get( "store-conflict-overwrite" ) , () => this.save( true ) );
     Dom.get( "store-history-close" ).addEventListener( "click" , () => this.closeHistory() );
-    Dom.get( "store-value" ).addEventListener( "input" , () => this.showSize() );
-    this.showSize();
+    Fresh.holdWhile( () => this.dirty() );
+    this.close();
 
     Pager.sortable( "store-table" , () => this.refresh() );
     Pager.search( "store-table" , "store-search" , () => this.refresh() );
@@ -169,6 +191,7 @@ const Store = {
     return new TextEncoder().encode( text ).length;
   },
 
+  // The size under the box, and whether there is anything to save.
   showSize() {
     const size = this.bytes( Dom.get( "store-value" ).value );
     const info = Dom.get( "store-value-info" );
@@ -176,16 +199,172 @@ const Store = {
       .replace( "{size}" , Dom.size( size ) )
       .replace( "{limit}" , Dom.size( this.limit ) ) );
     info.classList.toggle( "text-danger" , this.limit > 0 && size > this.limit );
+    Dom.get( "store-save" ).disabled = !this.dirty();
   },
 
-  // revision is the one the value was read at, or 0 for a form that did not
-  // start from a stored value.
-  fill( key , value , revision ) {
-    Dom.get( "store-key" ).value = key;
-    Dom.get( "store-value" ).value = value;
-    this.loaded = revision ? { key: key , revision: revision } : null;
+  // The key a save would write.
+  formKey() {
+    return this.mode === "key" ? this.loaded.key : Dom.get( "store-key" ).value.trim();
+  },
+
+  dirty() {
+    const typed = Dom.get( "store-value" ).value;
+    if ( this.mode === "key" ) return typed !== this.loaded.text;
+    return this.mode === "new" && ( typed !== "" || Dom.get( "store-key" ).value.trim() !== "" );
+  },
+
+  // Asks before unsaved typing is dropped. True: go on.
+  async leave() {
+    return !this.dirty() || await Dom.confirm( I18n.get( "store.unsaved" ) );
+  },
+
+  // Puts the pane in a mode. Below lg only one side shows at a time: the pane
+  // while a key is open or being made, else the list.
+  setMode( mode , loaded ) {
+    this.turn += 1;
+    this.mode = mode;
+    this.loaded = loaded;
     this.showConflict( null );
+    this.closeHistory();
+    this.paint();
+  },
+
+  paint() {
+    const open = this.mode !== "none";
+    const stored = this.mode === "key";
+    for ( const [ id , away ] of [ [ "store-list-pane" , open ] , [ "store-value-pane" , !open ] ] ) {
+      Dom.get( id ).classList.toggle( "d-none" , away );
+      Dom.get( id ).classList.toggle( "d-lg-block" , away );
+    }
+    Dom.show( Dom.get( "store-pick" ) , !open );
+    Dom.show( Dom.get( "store-open" ) , open );
+    Dom.show( Dom.get( "store-key-field" ) , !stored );
+    // A hidden field that is required would stop the form without a word.
+    Dom.get( "store-key" ).disabled = stored;
+    // Not Dom.show: .d-flex would win over the hidden attribute.
+    Dom.get( "store-key-actions" ).classList.toggle( "d-none" , !stored );
+    const heading = Dom.get( "store-open-heading" );
+    Dom.text( heading , stored ? this.loaded.key : I18n.get( "store.new_heading" ) );
+    heading.classList.toggle( "font-monospace" , stored );
+    this.paintInfo();
     this.showSize();
+    this.markRows();
+  },
+
+  // When and from where the open value was set.
+  paintInfo() {
+    const info = Dom.get( "store-open-info" );
+    Dom.show( info , this.mode === "key" );
+    if ( this.mode !== "key" ) return;
+    info.replaceChildren( I18n.get( "store.table_updated" ) + " " , Dom.when( this.loaded.updated_at ) );
+    if ( this.loaded.updated_by ) info.append( " \u00b7 " + I18n.get( "store.history_by" ) + " " + this.loaded.updated_by );
+  },
+
+  // Marks the open key in the list.
+  markRows() {
+    Dom.get( "store-table" ).querySelectorAll( "tbody tr" ).forEach( ( row ) => {
+      if ( this.mode === "key" && row.getAttribute( "data-key" ) === this.loaded.key ) row.setAttribute( "aria-current" , "true" );
+      else row.removeAttribute( "aria-current" );
+    } );
+  },
+
+  // Nothing open.
+  close() {
+    Dom.get( "store-key" ).value = "";
+    Dom.get( "store-value" ).value = "";
+    this.setMode( "none" , null );
+  },
+
+  async back() {
+    const key = this.mode === "key" ? this.loaded.key : null;
+    if ( !await this.leave() ) return;
+    this.close();
+    const row = this.rowOf( key );
+    if ( !row ) return;
+    Dom.reveal( row , "center" );
+    row.querySelector( "button" ).focus( { preventScroll: true } );
+  },
+
+  async startNew() {
+    if ( !await this.leave() ) return;
+    this.blank();
+    Dom.reveal( Dom.get( "store-value-pane" ) );
+    Dom.get( "store-key" ).focus( { preventScroll: true } );
+  },
+
+  blank() {
+    this.close();
+    this.setMode( "new" , null );
+  },
+
+  // Shows a stored value, as storeGet answers it.
+  fill( found ) {
+    const box = Dom.get( "store-value" );
+    box.value = found.value;
+    box.scrollTop = 0;
+    this.setMode( "key" , { ...found , text: box.value } );
+  },
+
+  // Opens a key from the list.
+  async open( key ) {
+    if ( this.mode === "key" && this.loaded.key === key && this.dirty() ) return;
+    if ( !await this.leave() ) return;
+    if ( !await this.load( key ) ) return;
+    const heading = Dom.get( "store-open-heading" );
+    Dom.movedOnPurpose();
+    window.scrollTo( { top: Math.min( window.scrollY , this.paneTop() ) , behavior: "instant" } );
+    heading.focus( { preventScroll: true } );
+  },
+
+  // Where the page scrolls to for the pane to start under the navbar.
+  paneTop() {
+    const pane = Dom.get( "store-value-pane" );
+    const gap = parseFloat( window.getComputedStyle( pane.querySelector( ".card" ) ).scrollMarginTop ) || 0;
+    return Math.max( 0 , pane.getBoundingClientRect().top + window.scrollY - gap );
+  },
+
+  // Puts what is stored under key now in the pane, in place of whatever is
+  // there. False if it could not, or something else was opened meanwhile.
+  async load( key ) {
+    const turn = this.turn += 1;
+    let now;
+    try {
+      now = await this.current( key );
+    } catch ( error ) {
+      App.showError( error.message );
+      return false;
+    }
+    if ( turn !== this.turn ) return false;
+    if ( now.revision === 0 ) {
+      this.close();
+      App.showError( I18n.get( "store.gone" ).replace( "{key}" , () => key ) );
+      await this.refresh();
+      return false;
+    }
+    this.fill( now );
+    return true;
+  },
+
+  // Copies the value: as it is stored, or as typed if it was changed.
+  async copy() {
+    const box = Dom.get( "store-value" );
+    const value = this.mode === "key" && !this.dirty() ? this.loaded.value : box.value;
+    try {
+      await navigator.clipboard.writeText( value );
+      Dom.toast( I18n.get( "ui.copied" ) , "ok" );
+    } catch ( error ) {
+      box.focus();
+      box.select();
+      Dom.toast( I18n.get( "ui.copy_hint" ) , "ok" );
+    }
+  },
+
+  // Ctrl+S or Cmd+S saves.
+  onKey( event ) {
+    if ( event.key.toLowerCase() !== "s" || !( event.metaKey || event.ctrlKey ) || event.shiftKey || event.altKey ) return;
+    event.preventDefault();
+    const save = Dom.get( "store-save" );
+    if ( !this.readOnly && !save.disabled ) Dom.get( "store-form" ).requestSubmit( save );
   },
 
   // What is stored under key now: no value and revision 0 when there is none.
@@ -203,29 +382,39 @@ const Store = {
     await this.save( false );
   },
 
-  // Saves what is in the form. If the value is no longer the one the form was
-  // filled from, nothing is saved and the person is asked what to do, unless
-  // overwrite says they already chose.
+  // Saves what is in the form. If the value is no longer the one that was
+  // opened, or a new key turns out to be taken, nothing is saved and the person
+  // is asked what to do, unless overwrite says they already chose.
   async save( overwrite ) {
-    const key = Dom.get( "store-key" ).value.trim();
+    const key = this.formKey();
     const value = Dom.get( "store-value" ).value;
+    const opened = this.mode === "key" ? this.loaded.revision : 0;
+    const turn = this.turn;
     try {
       const before = await this.current( key );
-      if ( !overwrite && this.loaded && this.loaded.key === key && this.loaded.revision !== before.revision ) {
-        this.showConflict( key );
+      if ( !overwrite && before.revision !== opened ) {
+        if ( turn === this.turn ) this.showConflict( key );
         return;
       }
       const saved = await Api.storeSet( key , value , before.revision );
       this.record( before , value , saved.revision , I18n.get( "undo.set_value" ) );
-      this.loaded = { key: key , revision: saved.revision };
-      this.showConflict( null );
-      Undo.saved( Dom.get( "store-form" ) );
-      Dom.toast( I18n.get( "store.saved" ).replace( "{key}" , key ) , "ok" );
+      Dom.toast( I18n.get( "store.saved" ).replace( "{key}" , () => key ) , "ok" );
+      // Another key may have been opened while this saved. If not, the box is
+      // left as it is: more may have been typed in it.
+      if ( turn === this.turn ) {
+        this.mode = "key";
+        this.loaded = { ...saved , key: key , value: value , text: value };
+        this.showConflict( null );
+        this.paint();
+        if ( !this.dirty() ) Undo.saved( Dom.get( "store-form" ) );
+      }
       await this.refreshAll( key );
+      if ( before.revision === 0 && turn === this.turn ) this.scrollToRow( key );
     } catch ( error ) {
       // Written by someone else between the read above and the save.
-      if ( error.status === 409 && error.payload && error.payload.revision !== undefined ) this.showConflict( key );
-      else App.showError( error.message );
+      if ( error.status === 409 && error.payload && error.payload.revision !== undefined ) {
+        if ( turn === this.turn ) this.showConflict( key );
+      } else App.showError( error.message );
     }
   },
 
@@ -259,12 +448,19 @@ const Store = {
     Undo.record( { label: label , undo: () => put( before.value ) , redo: () => put( value ) } );
   },
 
-  // After the value changed some other way: the list, the history, and the
-  // form if it shows that key.
+  // After the value changed some other way (undo, a restored version): the
+  // list, the history, and the pane if it shows that key or nothing. Text being
+  // typed is kept, and saving it asks first.
   async reload( key ) {
-    if ( Dom.get( "store-key" ).value.trim() === key ) {
+    const turn = this.turn;
+    if ( !this.dirty() && ( this.mode !== "key" || this.loaded.key === key ) ) {
       const now = await this.current( key );
-      this.fill( key , now.value === null ? "" : now.value , now.revision );
+      if ( turn === this.turn && !this.dirty() ) {
+        const history = this.historyKey;
+        if ( now.revision === 0 ) this.close();
+        else this.fill( now );
+        if ( now.revision !== 0 && history === key ) this.historyKey = key;
+      }
     }
     await this.refreshAll( key );
   },
@@ -274,26 +470,23 @@ const Store = {
     if ( this.historyKey === key ) await this.drawHistory();
   },
 
-  // The notice that the value changed since it was loaded, or none for null.
+  // The notice that nothing was saved, and why, or none for null.
   showConflict( key ) {
     Dom.show( Dom.get( "store-conflict" ) , key !== null );
-    if ( key !== null ) Dom.text( Dom.get( "store-conflict-text" ) , I18n.get( "store.conflict" ).replace( "{key}" , () => key ) );
+    if ( key === null ) return;
+    const words = this.mode === "new" ? "store.exists" : "store.conflict";
+    Dom.text( Dom.get( "store-conflict-text" ) , I18n.get( words ).replace( "{key}" , () => key ) );
+    Dom.text( Dom.get( "store-conflict-load" ) , I18n.get( words + "_load" ) );
+    Dom.reveal( Dom.get( "store-conflict" ) );
   },
 
-  async edit( row ) {
-    try {
-      const found = await Api.storeGet( row.key );
-      this.fill( found.key , found.value , found.revision );
-      Dom.reveal( Dom.get( "store-edit-card" ) );
-      Dom.get( "store-value" ).focus( { preventScroll: true } );
-    } catch ( error ) {
-      App.showError( error.message );
+  // The open key's earlier values, to look at and restore.
+  async toggleHistory() {
+    if ( this.historyKey ) {
+      this.closeHistory();
+      return;
     }
-  },
-
-  // The History card: one key's earlier values, to look at and restore.
-  async openHistory( row ) {
-    this.historyKey = row.key;
+    this.historyKey = this.loaded.key;
     await this.drawHistory();
     if ( this.historyKey ) Dom.reveal( Dom.get( "store-history-card" ) );
   },
@@ -301,6 +494,7 @@ const Store = {
   closeHistory() {
     this.historyKey = null;
     Dom.show( Dom.get( "store-history-card" ) , false );
+    Dom.get( "store-history" ).setAttribute( "aria-expanded" , "false" );
   },
 
   async drawHistory() {
@@ -315,12 +509,12 @@ const Store = {
       return;
     }
     if ( this.historyKey !== key ) return;
-    Dom.text( Dom.get( "store-history-heading" ) , I18n.get( "store.history_heading" ).replace( "{key}" , () => key ) );
     Dom.get( "store-history-table" ).querySelector( "tbody" ).replaceChildren( ...page.versions.map( ( version ) => this.versionRow( key , version ) ) );
     Dom.show( Dom.get( "store-history-list" ) , page.versions.length > 0 );
     Dom.show( Dom.get( "store-history-empty" ) , page.versions.length === 0 );
     Dom.show( Dom.get( "store-version" ) , false );
     Dom.show( Dom.get( "store-history-card" ) , true );
+    Dom.get( "store-history" ).setAttribute( "aria-expanded" , "true" );
   },
 
   versionRow( key , version ) {
@@ -361,20 +555,22 @@ const Store = {
       const restored = await Api.storeRestoreVersion( key , version.revision , before.revision );
       this.record( before , restored.value , restored.revision , I18n.get( "undo.restored_version" ) );
       Dom.toast( I18n.get( "store.history_restored" ).replace( "{key}" , () => key ) , "ok" );
-      // The form is filled again only if it was showing this value untouched:
-      // text being typed there is kept, and saving it asks first.
-      const typed = Dom.get( "store-value" ).value;
-      if ( this.loaded && this.loaded.key === key && typed === before.value ) await this.reload( key );
-      else await this.refreshAll( key );
+      await this.reload( key );
     } catch ( error ) {
       App.showError( error.message );
     }
   },
 
-  async remove( row ) {
+  async remove() {
+    const key = this.loaded.key;
+    if ( !await this.leave() ) return;
+    const drop = async () => {
+      await Api.storeDelete( key );
+      if ( this.mode === "key" && this.loaded.key === key ) this.close();
+      await this.refresh();
+    };
     try {
-      await Api.storeDelete( row.key );
-      await this.refreshAll( row.key );
+      await drop();
     } catch ( error ) {
       App.showError( error.message );
       return;
@@ -382,53 +578,47 @@ const Store = {
     Undo.record( {
       label: I18n.get( "undo.deleted_value" ),
       toast: true,
-      undo: async () => { await Api.storeRestore( row.key ); await this.refresh(); },
-      redo: async () => { await Api.storeDelete( row.key ); await this.refreshAll( row.key ); },
+      undo: async () => { await Api.storeRestore( key ); await this.reload( key ); },
+      redo: drop,
     } );
   },
 
+  rowOf( key ) {
+    return Array.from( Dom.get( "store-table" ).querySelectorAll( "tbody tr" ) ).find( ( row ) => key !== null && row.getAttribute( "data-key" ) === key );
+  },
+
+  // Scrolls the list, not the page, to a key just made.
+  scrollToRow( key ) {
+    const row = this.rowOf( key );
+    if ( !row ) return;
+    const list = row.closest( ".store-keys" );
+    const top = row.offsetTop - list.clientHeight / 2;
+    if ( row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight ) list.scrollTop = top;
+  },
+
+  // A press anywhere on a row opens its key; the button is what the keyboard
+  // and a screen reader use, and its press reaches the row too.
   renderRow( row ) {
-    // Opens the Alerts screen's new-watch form on this key. Not offered with
-    // alerts off, and not to a viewer (data-write).
-    const alertButton = this.me.alerts_enabled === false ? null : Dom.el( "button" , {
-      class: "btn btn-sm btn-outline-secondary",
-      attrs: { type: "button" , "data-write": "" },
-      text: I18n.get( "store.alert_button" ),
-      on: { click: () => Alerts.startFor( row.key ) },
-    } );
-    const cells = [
-      Dom.el( "td" , { class: "text-break font-monospace" , text: row.key } ),
-      Dom.el( "td" , { class: "text-nowrap" , text: Dom.size( row.size ) } ),
-      Dom.el( "td" , { class: "text-nowrap" , children: [ Dom.when( row.updated_at ) ] } ),
-      Dom.el( "td" , { class: "text-nowrap" , children: [ Dom.rowActions( row.key , [
-        Dom.el( "button" , {
-          class: "btn btn-sm btn-outline-secondary",
-          attrs: { type: "button" , "data-write": "" },
-          text: I18n.get( "store.edit_button" ),
-          on: { click: () => this.edit( row ) },
-        } ),
-        Dom.el( "button" , {
-          class: "btn btn-sm btn-outline-secondary",
-          attrs: { type: "button" },
-          text: I18n.get( "store.history_button" ),
-          on: { click: () => this.openHistory( row ) },
-        } ),
-        alertButton,
-        Dom.el( "button" , {
-          class: "btn btn-sm btn-outline-danger",
-          attrs: { type: "button" , "data-write": "" },
-          text: I18n.get( "store.delete_button" ),
-          on: { click: () => this.remove( row ) },
-        } ),
-      // Four stay in the row: a menu would hold only buttons a viewer cannot see.
-      ] , 4 ) ] } ),
-    ];
-    Dom.get( "store-table" ).querySelector( "tbody" ).appendChild( Dom.el( "tr" , { children: cells } ) );
+    Dom.get( "store-table" ).querySelector( "tbody" ).appendChild( Dom.el( "tr" , {
+      attrs: { "data-key": row.key },
+      on: { click: () => this.open( row.key ) },
+      children: [
+        Dom.el( "td" , { children: [ Dom.el( "button" , { class: "store-key font-monospace" , attrs: { type: "button" } , text: row.key } ) ] } ),
+        Dom.el( "td" , { class: "text-nowrap d-lg-none d-xl-table-cell" , text: Dom.size( row.size ) } ),
+        Dom.el( "td" , { class: "text-nowrap" , children: [ Dom.when( row.updated_at ) ] } ),
+      ],
+    } ) );
   },
 
   async refresh() {
-    const params = Pager.params( "store-table" );
+    // As many as the server gives at once, so the list is nearly always whole.
+    const params = { ...Pager.params( "store-table" ) , limit: 1000 };
     const page = await Pager.load( "store-table" , "values" , ( offset ) => Api.storeList( offset , params ) , this.renderRow.bind( this ) );
-    if ( page ) Dom.show( Dom.get( "store-empty" ) , page.total === 0 && !Pager.narrowed( "store-table" ) );
+    if ( !page ) return;
+    this.markRows();
+    const none = page.total === 0 && !Pager.narrowed( "store-table" );
+    Dom.show( Dom.get( "store-empty" ) , none );
+    // Nothing to pick from, so the first key's form is there already.
+    if ( none && this.mode === "none" && !this.readOnly ) this.blank();
   },
 };

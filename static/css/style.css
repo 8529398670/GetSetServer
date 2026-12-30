@@ -667,6 +667,24 @@ td .row-actions { flex-wrap: nowrap; }
   .table-responsive > .table:not(.log-table) tbody td:has(> .row-actions) { padding-left: 0; }
   .table-responsive > .table:not(.log-table) tbody td:has(> .row-actions)::before { display: none; }
   td .row-actions { flex-wrap: wrap; }
+  /* The Store list is there to be scanned: a key and its age on one line. */
+  .store-keys > #store-table > tbody > tr:has(.store-key) { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 44px; margin-bottom: 0.4rem; }
+  .store-keys > #store-table > tbody > tr > td { padding: 0; }
+  .store-keys > #store-table > tbody > tr > td::before { display: none; }
+  .store-keys > #store-table > tbody > tr > td:nth-child(2) { display: none; }
+  .store-keys > #store-table > tbody > tr > td:nth-child(3) { flex: none; color: var(--bs-secondary-color); font-size: 0.8rem; }
+}
+
+/* The Store screen: a row opens its key, and the open one is marked. Where the
+   list and the value sit side by side, the list stays in view and scrolls by
+   itself, under its own header row. */
+#store-table > tbody > tr:has(.store-key) { cursor: pointer; }
+.store-key { padding: 0; border: 0; background: none; color: inherit; text-align: left; overflow-wrap: anywhere; }
+#store-table > tbody > tr[aria-current] > * { --bs-table-bg: var(--app-accent); --bs-table-color: var(--app-accent-fg); --bs-table-hover-bg: var(--app-accent); --bs-table-hover-color: var(--app-accent-fg); }
+@media (min-width: 992px) {
+  .store-list-card { position: sticky; top: calc(var(--app-navbar-height) + 1rem); }
+  .store-keys { max-height: max(16rem, calc(100vh - var(--app-navbar-height) - 14rem)); overflow-y: auto; }
+  .store-keys thead th { position: sticky; top: 0; z-index: 1; background: var(--app-surface); }
 }
 
 /* A value that edits where it sits: see Dom.editable. The pencil stays visible
