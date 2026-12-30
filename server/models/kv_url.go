@@ -38,7 +38,7 @@ var kvSlugRule = regexp.MustCompile( `^[a-z0-9][a-z0-9_-]{0,63}$` )
 // slug may take them.
 var kvSlugReserved = map[string]bool{
 	"api": true, "mcp": true, "metrics": true, "login": true, "i": true, "join": true, "docs": true,
-	"admin": true, "account": true, "owner": true, "signed-out": true, "css": true, "js": true, "vendor": true,
+	"admin": true, "account": true, "owner": true, "signed-out": true, "css": true, "js": true, "img": true, "vendor": true,
 }
 
 // kvRootReserved are single-segment paths the short address leaves alone in

@@ -1,7 +1,7 @@
 // The Store screen: this account's key-value store.
 //
 // The page uses the JSON routes under /api/store. curl uses /api/kv/{key},
-// which takes and gives the raw text; the "Use from curl" screen shows how,
+// which takes and gives the raw text; the "Use" screen shows how,
 // with this server's address filled in. Both reach the same values. An
 // instance admin can give the curl door a short address, /<slug>/{key} or
 // /{key}, on that screen; its examples then use that one.
@@ -27,6 +27,13 @@ const Store = {
     Nav.fallback = "store";
 
     Dom.get( "store-curl-copy" ).addEventListener( "click" , () => Dom.copy( Dom.get( "store-curl" ) ) );
+    Dom.get( "store-ios-url-copy" ).addEventListener( "click" , () => Dom.copy( Dom.get( "store-ios-url" ) ) );
+    Dom.get( "store-ios-header-name-copy" ).addEventListener( "click" , () => Dom.copy( Dom.get( "store-ios-header-name" ) ) );
+    Dom.get( "store-ios-header-copy" ).addEventListener( "click" , () => Dom.copy( Dom.get( "store-ios-header" ) ) );
+    Dom.show( Dom.get( "store-ios-key-create" ) , me.api_keys_enabled !== false );
+    Dom.get( "store-ios-key-create" ).addEventListener( "click" , () => this.createIosKey() );
+    Dom.get( "store-ios-key-forget" ).addEventListener( "click" , () => this.showIosKey( "" ) );
+    this.showIosKey( "" );
     this.showCurl( "/api/kv/" );
     await this.initAddress();
 
@@ -44,12 +51,53 @@ const Store = {
     await this.refresh();
   },
 
-  // The curl examples, with base the path values are reached at.
+  // The curl examples and the iOS address, with base the path values are
+  // reached at.
   showCurl( base ) {
     const origin = window.location.origin;
     Dom.text( Dom.get( "store-curl" ) , I18n.get( "store.curl_example" )
       .split( "{base}" ).join( origin + base )
       .split( "{url}" ).join( origin ) );
+    Dom.text( Dom.get( "store-ios-url" ) , origin + base + "greeting" );
+  },
+
+  // The iOS card's header value, with key in it, or a placeholder for "". A
+  // key made here is held only in the page, as on the MCP card.
+  showIosKey( key ) {
+    Dom.text( Dom.get( "store-ios-header" ) , "Bearer " + ( key || I18n.get( "store.ios_placeholder_key" ) ) );
+    Dom.show( Dom.get( "store-ios-key-notice" ) , key !== "" );
+  },
+
+  // Make a key and copy the header value with it. Safari only lets a click
+  // copy something not ready yet as a ClipboardItem holding a promise, so the
+  // copy starts before the key is back. Where that fails the value is still on
+  // the page, with its own Copy button.
+  async createIosKey() {
+    const button = Dom.get( "store-ios-key-create" );
+    const name = I18n.get( "store.ios_key_name" );
+    button.disabled = true;
+    try {
+      const creating = Api.createKey( name , "user" , null );
+      let copying = null;
+      if ( navigator.clipboard && window.ClipboardItem ) {
+        const value = creating.then( ( created ) => new Blob( [ "Bearer " + created.credential ] , { type: "text/plain" } ) );
+        try {
+          copying = navigator.clipboard.write( [ new ClipboardItem( { "text/plain": value } ) ] ).then( () => true , () => false );
+        } catch ( error ) {
+          value.catch( () => {} );
+        }
+      }
+      const created = await creating;
+      this.showIosKey( created.credential );
+      Dom.text( Dom.get( "store-ios-key-notice-text" ) , I18n.get( "store.ios_key_notice" ).replace( "{name}" , () => name ) );
+      if ( copying && await copying ) Dom.toast( I18n.get( "ui.copied" ) , "ok" );
+      else await Dom.copy( Dom.get( "store-ios-header" ) );
+      await Keys.refreshBoth();
+    } catch ( error ) {
+      App.showError( error.message );
+    } finally {
+      button.disabled = false;
+    }
   },
 
   // The short address: everyone sees it in the curl card; an admin edits it.

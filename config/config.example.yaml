@@ -338,7 +338,7 @@ kv:
   # written with an API key (GET and PUT /api/kv/<name>). false hides the
   # Store screen and makes every /api/kv and /api/store route answer 404.
   # Values already stored stay. Each instance's admin can also give
-  # /api/kv a short address, /<slug>/<name> or /<name>, on the Use from curl screen.
+  # /api/kv a short address, /<slug>/<name> or /<name>, on the Use screen.
   enabled: true                    # [live]
   # The largest value, in bytes. 262144 is 256 KiB. Must stay at least
   # 4096 bytes under server.body_limit_bytes.

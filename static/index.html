@@ -795,8 +795,9 @@
           </section>
         </section>
 
-        <!-- Reaching the store from a shell: the curl examples, and the short
-             address they can use. Filled in by store.js. -->
+        <!-- Reaching the store from outside: the curl examples, an iOS
+             shortcut, and the short address they can use. Filled in by
+             store.js. -->
         <section class="view view-wide" data-view="curl" data-path="/store/curl" id="curl-panel" hidden>
           <h2 class="view-title" data-i18n="store.access_heading"></h2>
           <p class="view-description" data-i18n="store.access_description"></p>
@@ -811,6 +812,53 @@
                 <button id="store-curl-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
               </div>
               <p class="form-text mb-0" data-i18n="store.curl_note"></p>
+            </div>
+          </section>
+
+          <section class="card" id="store-ios-card" data-sign-in data-no-track>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="store.ios_heading"></h3>
+              <p class="card-text"><span data-i18n="store.ios_intro"></span>
+                <a href="/account/api-keys" data-i18n="store.curl_keys_link"></a></p>
+              <div class="row g-4">
+                <div class="col-lg-7">
+                  <ol class="ios-steps">
+                    <li data-i18n="store.ios_step_text"></li>
+                    <li>
+                      <span data-i18n="store.ios_step_url"></span>
+                      <div class="link-box mt-2">
+                        <pre class="mcp-snippet"><code id="store-ios-url"></code></pre>
+                        <button id="store-ios-url-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
+                      </div>
+                    </li>
+                    <li data-i18n="store.ios_step_method"></li>
+                    <li>
+                      <span data-i18n="store.ios_step_header"></span>
+                      <div class="link-box mt-2">
+                        <pre class="mcp-snippet"><code id="store-ios-header-name">Authorization</code></pre>
+                        <button id="store-ios-header-name-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
+                      </div>
+                      <div class="link-box mt-2">
+                        <pre class="mcp-snippet"><code id="store-ios-header"></code></pre>
+                        <button id="store-ios-header-copy" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="store.copy_button"></button>
+                      </div>
+                      <button id="store-ios-key-create" type="button" class="btn btn-sm btn-primary mt-2" data-write data-i18n="store.ios_key_create" hidden></button>
+                      <div id="store-ios-key-notice" class="alert alert-info alert-dismissible mt-2 mb-0" role="status" hidden>
+                        <button id="store-ios-key-forget" type="button" class="btn-close" data-i18n-attr="aria-label:mcp.forget_label"></button>
+                        <span id="store-ios-key-notice-text"></span>
+                      </div>
+                    </li>
+                    <li data-i18n="store.ios_step_body"></li>
+                    <li data-i18n="store.ios_step_run"></li>
+                  </ol>
+                  <p class="form-text" data-i18n="store.ios_get_note"></p>
+                  <p class="form-text mb-0" data-i18n="store.ios_key_note"></p>
+                </div>
+                <div class="col-lg-5 text-center">
+                  <img class="ios-shot" src="/img/ios-shortcut.png" width="800" height="1234" loading="lazy"
+                       data-i18n-attr="alt:store.ios_image_alt" />
+                </div>
+              </div>
             </div>
           </section>
 

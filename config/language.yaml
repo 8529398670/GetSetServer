@@ -40,7 +40,7 @@ nav:
   version: "Version {version}"
   account: "Account"
   store: "Store"
-  curl: "Use from curl"
+  curl: "Use"
   alerts: "Alerts"
   appearance: "Appearance"
   shortcuts: "Shortcuts"
@@ -807,10 +807,10 @@ store:
   edit_button: "Edit"
   delete_button: "Delete"
   alert_button: "Alert me"
-  # The "Use from curl" screen: the examples, and the short address.
-  access_heading: "Use from curl"
-  access_description: "Get and set values from a shell or a script, with an API key."
-  curl_heading: "Examples"
+  # The "Use" screen: curl, an iOS shortcut, and the short address.
+  access_heading: "Use"
+  access_description: "Get and set values from a shell, a script or an iPhone, with an API key."
+  curl_heading: "curl"
   curl_intro: "Put an API key in $KEY first."
   curl_keys_link: "Make an API key"
   curl_example: |-
@@ -839,6 +839,24 @@ store:
     # List your keys (JSON)
     curl -H "Authorization: Bearer $KEY" {url}/api/store
   curl_note: "Use --data-binary, not -d: -d drops newlines. A key with the viewer role can read but not set."
+  # The iOS card. The words in quotes are what the Shortcuts app shows.
+  ios_heading: "iOS Shortcut"
+  ios_intro: "Set a value from an iPhone or iPad with two actions in the Shortcuts app."
+  ios_step_text: "Make a new shortcut and add a “Text” action. Type the value to store in it."
+  ios_step_url: "Add “Get Contents of URL”. If it fills in the Text by itself, tap that and choose “Clear Variable”. Then enter this address, where greeting is the key to set:"
+  ios_step_method: "Tap the arrow beside the address and set Method to POST."
+  ios_step_header: "Under Headers, add a header with this name and value. Create a key here, or put one you have in place of YOUR_KEY:"
+  ios_key_create: "Create key and copy value"
+  # The name the new key is given.
+  ios_key_name: "iOS Shortcut"
+  ios_placeholder_key: "YOUR_KEY"
+  # {name} is the key's name.
+  ios_key_notice: "Your new key is in the value above. Copy it now: the key is shown once. It is in your API keys as {name}, to revoke there or change when it expires."
+  ios_step_body: "Set Request Body to File, and File to the Text from the first action."
+  ios_step_run: "Run it, and choose Allow when iOS asks to connect. The reply has \"ok\": true."
+  ios_get_note: "To read a value, use the same address and header with Method set to GET. The result is the value as plain text."
+  ios_key_note: "The key is saved in the shortcut, so take it out before you share the shortcut."
+  ios_image_alt: "The finished shortcut: a Text action, then Get Contents of URL with Method POST, an Authorization header, and Request Body set to File with the Text."
   copy_button: "Copy"
   address_heading: "Short address"
   address_intro: "Let API keys of this instance reach values at a shorter address. /api/kv/<key> keeps working too."
